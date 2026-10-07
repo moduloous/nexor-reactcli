@@ -30,15 +30,13 @@ function generateCodeChallenge(verifier: string): string {
     .replace(/=+$/, '');
 }
 
-/** Start the Swiggy OAuth flow — generates PKCE pair and opens the browser */
-export async function startSwiggyOAuth() {
+/** Generate the Swiggy OAuth URL for the in-app WebView */
+export async function getSwiggyOAuthUrl() {
   const codeVerifier = generateRandomString(64);
   const codeChallenge = generateCodeChallenge(codeVerifier);
   
-  // Store verifier so SwiggyCallbackScreen can retrieve it after the redirect
-  useAppStore.getState().setSwiggyCodeVerifier(codeVerifier);
-
-  const redirectUri = 'https://nexor-backend.onrender.com/api/swiggy/callback';
+  // We use localhost so Swiggy accepts it. The WebView intercepts this before it loads.
+  const redirectUri = 'http://localhost:3000/api/swiggy/callback';
 
   const params = new URLSearchParams({
     client_id: 'nexor',
@@ -50,12 +48,13 @@ export async function startSwiggyOAuth() {
   });
 
   const authUrl = `https://mcp.swiggy.com/auth/authorize?${params.toString()}`;
-  await Linking.openURL(authUrl);
+  return { authUrl, codeVerifier };
 }
 
 /** Exchange authorization code for token */
 export async function exchangeSwiggyToken(code: string, codeVerifier: string) {
-  const res = await api.post('/swiggy/auth/token', { code, codeVerifier });
+  const userId = useAppStore.getState().user?.id;
+  const res = await api.post('/swiggy/auth/token', { code, codeVerifier, userId });
   return res.data;
 }
 
@@ -86,8 +85,10 @@ export async function searchSwiggyRestaurants(addressId: string, query = '') {
   return res.data;
 }
 
-export async function getRestaurantMenu(restaurantId: string) {
-  const res = await api.get(`/swiggy/food/restaurants/${restaurantId}/menu`);
+export async function getRestaurantMenu(restaurantId: string, addressId: string) {
+  const res = await api.get(`/swiggy/food/restaurants/${restaurantId}/menu`, {
+    params: { addressId }
+  });
   return res.data;
 }
 
@@ -111,5 +112,32 @@ export async function placeSwiggyOrder(paymentMethod = 'COD') {
 
 export async function trackSwiggyOrder(orderId: string) {
   const res = await api.get(`/swiggy/food/orders/${orderId}/track`);
+  return res.data;
+}
+
+// ─── Instamart ────────────────────────────────────────────────────────────────
+
+export async function searchInstamartProducts(addressId: string, query = '') {
+  const res = await api.get('/swiggy/instamart/products', {
+    params: { addressId, query },
+  });
+  return res.data;
+}
+
+export async function getInstamartCart() {
+  const res = await api.get('/swiggy/instamart/cart');
+  return res.data;
+}
+
+export async function updateInstamartCart(
+  selectedAddressId: string,
+  items: { spinId: string; skuId?: string; quantity: number }[],
+) {
+  const res = await api.post('/swiggy/instamart/cart', { selectedAddressId, items });
+  return res.data;
+}
+
+export async function placeInstamartOrder(paymentMethod = 'COD') {
+  const res = await api.post('/swiggy/instamart/orders', { paymentMethod });
   return res.data;
 }

@@ -24,7 +24,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from 'react-native-vector-icons/Feather';
-import { startSwiggyOAuth } from '../api/swiggy.api';
+import { WebView, WebViewNavigation } from 'react-native-webview';
+import { getSwiggyOAuthUrl, exchangeSwiggyToken } from '../api/swiggy.api';
 import { useAppStore } from '../store/useAppStore';
 
 const { width, height } = Dimensions.get('window');
@@ -54,7 +55,10 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
   const insets = useSafeAreaInsets();
 
   const isSwiggyConnected = useAppStore((s) => s.isSwiggyConnected);
+  const setSwiggyConnected = useAppStore((s) => s.setSwiggyConnected);
+  
   const [connecting, setConnecting] = useState(false);
+  const [authData, setAuthData] = useState<{ url: string; verifier: string } | null>(null);
 
   // Animations
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -63,13 +67,11 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
   const orbAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    // If already connected, skip straight to the section
     if (isSwiggyConnected) {
       navigation.replace(mode === 'food' ? 'SwiggyFood' : 'SwiggyGrocery');
       return;
     }
 
-    // Start orb animation
     Animated.loop(
       Animated.sequence([
         Animated.timing(orbAnim, { toValue: 1, duration: 3000, useNativeDriver: true }),
@@ -77,13 +79,11 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
       ])
     ).start();
 
-    // Fade in the connect UI
     Animated.parallel([
       Animated.timing(fadeAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
       Animated.spring(slideAnim, { toValue: 0, tension: 60, friction: 10, useNativeDriver: true }),
     ]).start();
 
-    // Pulse the button
     Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.04, duration: 900, useNativeDriver: true }),
@@ -95,12 +95,61 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
   async function handleConnect() {
     setConnecting(true);
     try {
-      await startSwiggyOAuth();
-      // The OAuth flow opens a browser. The deep-link will bring us back to SwiggyCallbackScreen.
-      // Nothing else to do here — the app will navigate from the callback screen.
+      const data = await getSwiggyOAuthUrl();
+      setAuthData({ url: data.authUrl, verifier: data.codeVerifier });
     } catch (e) {
       setConnecting(false);
     }
+  }
+
+  async function handleNavigationStateChange(navState: WebViewNavigation) {
+    if (navState.url.startsWith('http://localhost:3000/api/swiggy/callback')) {
+      const codeMatch = navState.url.match(/[?&]code=([^&]+)/);
+      const errorMatch = navState.url.match(/[?&]error=([^&]+)/);
+      
+      const code = codeMatch ? codeMatch[1] : null;
+      const error = errorMatch ? errorMatch[1] : null;
+
+      if (code && authData) {
+        setAuthData(null); // Hide webview
+        try {
+          await exchangeSwiggyToken(code, authData.verifier);
+          setSwiggyConnected(true);
+        } catch (e: any) {
+          console.warn('Failed to exchange token:', e.message);
+          setConnecting(false);
+        }
+      } else if (error) {
+        setAuthData(null);
+        setConnecting(false);
+        console.warn('Swiggy Auth Error:', error);
+      }
+    }
+  }
+
+  if (authData) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#FFF' }}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFF" />
+        <View style={{ height: insets.top, backgroundColor: '#FFF' }} />
+        <TouchableOpacity 
+          style={{ padding: 16, borderBottomWidth: 1, borderBottomColor: '#EEE' }} 
+          onPress={() => { setAuthData(null); setConnecting(false); }}
+        >
+          <Text style={{ color: SWIGGY_ORANGE, fontWeight: '600' }}>Cancel</Text>
+        </TouchableOpacity>
+        <WebView
+          source={{ uri: authData.url }}
+          onNavigationStateChange={handleNavigationStateChange}
+          startInLoadingState
+          renderLoading={() => (
+            <View style={{ ...StyleSheet.absoluteFill as any, justifyContent: 'center', alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={SWIGGY_ORANGE} />
+            </View>
+          )}
+        />
+      </View>
+    );
   }
 
   const orbTranslateY = orbAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -18] });

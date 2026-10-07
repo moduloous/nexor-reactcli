@@ -52,9 +52,18 @@ export default function SwiggyCallbackScreen() {
       duration: 400,
       useNativeDriver: true,
     }).start();
-
-    handleCallback();
   }, []);
+
+  // Wait for the token to be restored in the store before firing the request!
+  // When deep-linking, the app might resume from a cold state where the token
+  // hasn't been loaded from AsyncStorage yet.
+  useEffect(() => {
+    if (token && status === 'loading') {
+      handleCallback();
+    } else if (!token && status === 'loading') {
+      // Still waiting for token...
+    }
+  }, [token, route.params]);
 
   useEffect(() => {
     if (status !== 'loading') {
@@ -95,7 +104,7 @@ export default function SwiggyCallbackScreen() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ code, codeVerifier }),
+        body: JSON.stringify({ code, codeVerifier, userId: useAppStore.getState().user?.id }),
       });
 
       if (!res.ok) {

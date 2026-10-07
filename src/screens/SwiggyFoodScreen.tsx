@@ -110,6 +110,7 @@ export default function SwiggyFoodScreen({ navigation }: any) {
           navigation.navigate('SwiggyRestaurant', {
             restaurantId: item.id ?? item.restaurantId,
             name,
+            addressId: selectedAddress?.id || selectedAddress?.address_id
           })
         }
       >

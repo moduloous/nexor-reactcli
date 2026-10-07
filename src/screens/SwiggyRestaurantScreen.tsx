@@ -33,7 +33,7 @@ const ORANGE = '#FF5200';
 type CartItem = { itemId: string; name: string; price: number; quantity: number };
 
 export default function SwiggyRestaurantScreen({ route, navigation }: any) {
-  const { restaurantId, name, mode } = route.params ?? {};
+  const { restaurantId, name, mode, addressId } = route.params ?? {};
   const insets = useSafeAreaInsets();
 
   const [sections, setSections] = useState<{ title: string; data: any[] }[]>([]);
@@ -41,6 +41,7 @@ export default function SwiggyRestaurantScreen({ route, navigation }: any) {
   const [error, setError] = useState<string | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [placing, setPlacing] = useState(false);
+  const [rawDebug, setRawDebug] = useState<any>(null);
 
   // Cart bar slide animation
   const cartBarAnim = useRef(new Animated.Value(120)).current;
@@ -65,28 +66,72 @@ export default function SwiggyRestaurantScreen({ route, navigation }: any) {
     try {
       setLoading(true);
       setError(null);
-      const result = await getRestaurantMenu(restaurantId);
+      const result = await getRestaurantMenu(restaurantId, addressId);
 
       // Parse MCP tool response
       const raw = result?.content?.[0]?.text
         ? JSON.parse(result.content[0].text)
         : result;
 
-      // Normalise into sections
+      // Robust parsing for various Swiggy MCP menu shapes
       let built: { title: string; data: any[] }[] = [];
+      
+      const toItems = (arr: any[]) => {
+         if (!Array.isArray(arr)) return [];
+         return arr.map(i => i?.card?.info || i?.card || i?.item || i).filter(Boolean);
+      };
 
-      if (Array.isArray(raw?.categories)) {
-        built = raw.categories.map((cat: any) => ({
-          title: cat.name ?? cat.title ?? 'Menu',
-          data: cat.items ?? cat.dishes ?? [],
-        }));
-      } else if (Array.isArray(raw?.items)) {
-        built = [{ title: 'Menu', data: raw.items }];
-      } else if (Array.isArray(raw)) {
-        built = [{ title: 'Menu', data: raw }];
+      try {
+         let cats = raw?.data?.menu || raw?.data?.categories || raw?.data?.cards || raw?.categories || raw?.menu || raw;
+         if (Array.isArray(cats)) {
+            // Check if array of categories
+            if (cats.length > 0 && typeof cats[0] === 'object' && !cats[0].price && !cats[0].defaultPrice && !cats[0].imageId && (cats[0].items || cats[0].itemCards || cats[0].dishes || cats[0].title || cats[0].card?.card?.itemCards)) {
+               built = cats.map((cat: any) => {
+                  let items = cat.items || cat.itemCards || cat.dishes || cat.item_cards || cat.card?.card?.itemCards || [];
+                  return {
+                     title: cat.name || cat.title || cat.category || 'Menu',
+                     data: toItems(items)
+                  };
+               });
+            } else {
+               // Array of items
+               built = [{ title: 'Menu', data: toItems(cats) }];
+            }
+         } else if (cats && typeof cats === 'object') {
+             // Maybe an object dictionary of categories { recommended: [...], desserts: [...] }
+             for (const [key, val] of Object.entries(cats)) {
+                 if (Array.isArray(val)) {
+                     built.push({
+                         title: key.toUpperCase(),
+                         data: toItems(val)
+                     });
+                 }
+             }
+         }
+
+         // Handle raw Swiggy API groupedCard format if we still have nothing
+         if (built.length === 0 && raw?.data?.cards) {
+             const regularCards = raw.data.cards.find((c: any) => c?.groupedCard?.cardGroupMap?.REGULAR)?.groupedCard?.cardGroupMap?.REGULAR?.cards;
+             if (regularCards && Array.isArray(regularCards)) {
+                 built = regularCards.map((cat: any) => {
+                     let card = cat?.card?.card || {};
+                     let items = card.itemCards || card.carousel || [];
+                     return {
+                         title: card.title || 'Menu',
+                         data: toItems(items)
+                     };
+                 });
+             }
+         }
+      } catch (e) {
+          console.warn('Error parsing menu:', e);
       }
 
-      setSections(built.filter((s) => s.data.length > 0));
+      const validSections = built.filter((s) => s.data && s.data.length > 0);
+      setSections(validSections);
+      
+      // Save raw to state for debugging in UI if needed
+      setRawDebug(raw);
     } catch (e: any) {
       setError(e.message || 'Failed to load menu');
     } finally {
@@ -268,6 +313,10 @@ export default function SwiggyRestaurantScreen({ route, navigation }: any) {
         <View style={styles.center}>
           <Text style={styles.errorEmoji}>🍽️</Text>
           <Text style={styles.errorText}>Menu not available right now</Text>
+          {/* Debug raw output to help diagnose Swiggy MCP shape */}
+          <Text style={{ fontSize: 10, color: '#999', marginTop: 20, textAlign: 'center' }}>
+            DEBUG: {typeof rawDebug} - {JSON.stringify(rawDebug).substring(0, 300)}...
+          </Text>
         </View>
       ) : (
         <SectionList

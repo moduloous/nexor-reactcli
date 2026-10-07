@@ -2,8 +2,7 @@
  * SwiggyGroceryScreen
  *
  * Grocery / Instamart experience powered by Swiggy MCP.
- * Reuses the same address + search infrastructure as food delivery
- * but presents a grocery-focused UI.
+ * Searches and displays Instamart products directly.
  */
 
 import React, { useEffect, useState, useCallback } from 'react';
@@ -19,21 +18,23 @@ import {
   StatusBar,
   Dimensions,
   Image,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from 'react-native-vector-icons/Feather';
-import { getSwiggyAddresses, searchSwiggyRestaurants } from '../api/swiggy.api';
+import { getSwiggyAddresses, searchInstamartProducts, getInstamartCart, updateInstamartCart, placeInstamartOrder } from '../api/swiggy.api';
 
 const { width } = Dimensions.get('window');
 const ORANGE = '#FF5200';
 const GREEN = '#00A676';
+const PRIMARY = '#E8F8F3';
 
 // Grocery category quick-filters
 const FILTERS = [
-  { id: '', label: '🛒 All' },
+  { id: 'milk', label: '🥛 Milk' },
   { id: 'fruits', label: '🍎 Fruits' },
   { id: 'vegetables', label: '🥦 Vegetables' },
-  { id: 'dairy', label: '🥛 Dairy' },
+  { id: 'dairy', label: '🧀 Dairy' },
   { id: 'snacks', label: '🍿 Snacks' },
   { id: 'beverages', label: '🧃 Beverages' },
 ];
@@ -43,18 +44,21 @@ export default function SwiggyGroceryScreen({ navigation }: any) {
 
   const [addresses, setAddresses] = useState<any[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<any>(null);
-  const [stores, setStores] = useState<any[]>([]);
-  const [query, setQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState('');
+  const [products, setProducts] = useState<any[]>([]);
+  const [query, setQuery] = useState('milk'); // Default query
+  const [activeFilter, setActiveFilter] = useState('milk');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  
+  const [cart, setCart] = useState<any[]>([]);
+  const [placing, setPlacing] = useState(false);
 
   useEffect(() => { loadData(); }, []);
 
   useEffect(() => {
-    if (selectedAddress) loadStores(selectedAddress.id, activeFilter || query);
-  }, [selectedAddress, activeFilter]);
+    if (selectedAddress) loadProducts(selectedAddress.id || selectedAddress.address_id, query);
+  }, [selectedAddress]);
 
   async function loadData() {
     try {
@@ -67,7 +71,7 @@ export default function SwiggyGroceryScreen({ navigation }: any) {
       setAddresses(addrList);
       if (addrList.length > 0) {
         setSelectedAddress(addrList[0]);
-        await loadStores(addrList[0].id, '');
+        await loadProducts(addrList[0].id || addrList[0].address_id, query);
       }
     } catch (e: any) {
       setError(e.message || 'Failed to load data');
@@ -76,76 +80,172 @@ export default function SwiggyGroceryScreen({ navigation }: any) {
     }
   }
 
-  async function loadStores(addressId: string, q: string) {
+  async function loadProducts(addressId: string, q: string) {
+    if (!q) return;
     try {
+      setLoading(true);
       setError(null);
-      // Instamart query — append 'instamart' or 'grocery' to narrow results
-      const searchQ = q ? `${q} grocery` : 'grocery instamart';
-      const result = await searchSwiggyRestaurants(addressId, searchQ);
-      const list: any[] = result?.content?.[0]?.text
-        ? JSON.parse(result.content[0].text)
-        : result?.restaurants ?? result?.data ?? [];
-      setStores(list);
+      const result = await searchInstamartProducts(addressId, q);
+      const raw = result?.content?.[0]?.text ? JSON.parse(result.content[0].text) : result;
+      const list = raw?.products || raw?.data?.products || [];
+      setProducts(list);
     } catch (e: any) {
-      setError(e.message || 'Failed to load stores');
+      setError(e.message || 'Failed to load products');
+    } finally {
+      setLoading(false);
     }
   }
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadData();
+    if (selectedAddress) {
+      await loadProducts(selectedAddress.id || selectedAddress.address_id, query);
+    } else {
+      await loadData();
+    }
     setRefreshing(false);
-  }, []);
+  }, [selectedAddress, query]);
 
   function handleSearch(text: string) {
     setQuery(text);
-    if (selectedAddress) loadStores(selectedAddress.id, text);
+  }
+
+  function submitSearch() {
+    if (selectedAddress && query) loadProducts(selectedAddress.id || selectedAddress.address_id, query);
   }
 
   function handleFilter(filterId: string) {
     setActiveFilter(filterId);
-    if (selectedAddress) loadStores(selectedAddress.id, filterId);
+    setQuery(filterId);
+    if (selectedAddress) loadProducts(selectedAddress.id || selectedAddress.address_id, filterId);
   }
 
-  function renderStore({ item }: { item: any }) {
-    const name = item.name ?? item.restaurantName ?? 'Store';
-    const eta = item.deliveryTime ?? item.eta ?? '';
-    const img = item.cloudinaryImageId
-      ? `https://media-assets.swiggy.com/swiggy/image/upload/fl_lossy,f_auto,q_auto,w_660/${item.cloudinaryImageId}`
-      : null;
+  // -- CART LOGIC --
+
+  function getQty(spinId: string) {
+    return cart.find((i) => i.spinId === spinId)?.quantity || 0;
+  }
+
+  function addItem(variant: any) {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.spinId === variant.spinId);
+      if (existing) {
+        return prev.map((i) =>
+          i.spinId === variant.spinId ? { ...i, quantity: i.quantity + 1 } : i,
+        );
+      }
+      return [...prev, { spinId: variant.spinId, skuId: variant.skuId, name: variant.displayName, price: variant.price?.offerPrice || variant.price?.mrp || 0, quantity: 1 }];
+    });
+  }
+
+  function removeItem(spinId: string) {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.spinId === spinId);
+      if (!existing) return prev;
+      if (existing.quantity === 1) return prev.filter((i) => i.spinId !== spinId);
+      return prev.map((i) =>
+        i.spinId === spinId ? { ...i, quantity: i.quantity - 1 } : i,
+      );
+    });
+  }
+
+  const cartTotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+  const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  async function handlePlaceOrder() {
+    if (cart.length === 0 || !selectedAddress) return;
+
+    Alert.alert(
+      'Confirm Instamart Order',
+      `Place order for ₹${cartTotal.toFixed(0)}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Place Order',
+          style: 'default',
+          onPress: async () => {
+            try {
+              setPlacing(true);
+              const addrId = selectedAddress.id || selectedAddress.address_id;
+
+              // Sync cart
+              await updateInstamartCart(
+                addrId,
+                cart.map((i) => ({ spinId: i.spinId, skuId: i.skuId, quantity: i.quantity })),
+              );
+
+              // Place the order
+              const result = await placeInstamartOrder('COD');
+
+              const orderId =
+                result?.content?.[0]?.text
+                  ? JSON.parse(result.content[0].text)?.orderId
+                  : result?.orderId ?? result?.data?.orderId;
+
+              Alert.alert('🎉 Instamart Order Placed!', `Your groceries are on the way.`, [
+                {
+                  text: 'Track Order',
+                  onPress: () => {
+                    navigation.navigate('OrderTracking', { orderId, source: 'swiggy' });
+                  },
+                },
+                { text: 'OK', onPress: () => { setCart([]); loadProducts(addrId, query); } },
+              ]);
+            } catch (e: any) {
+              Alert.alert('Order Failed', e.message || 'Could not place order. Please try again.');
+            } finally {
+              setPlacing(false);
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  function renderProduct({ item }: { item: any }) {
+    if (!item.variations || item.variations.length === 0) return null;
+    const v = item.variations[0];
+    const name = v.displayName || item.displayName || 'Product';
+    const price = v.price?.offerPrice || v.price?.mrp || 0;
+    const img = v.imageUrl || null;
+    const qtyDesc = v.quantityDescription || '';
+    const spinId = v.spinId;
+    const currentQty = getQty(spinId);
 
     return (
-      <TouchableOpacity
-        style={styles.storeCard}
-        activeOpacity={0.85}
-        onPress={() =>
-          navigation.navigate('SwiggyRestaurant', {
-            restaurantId: item.id ?? item.restaurantId,
-            name,
-            mode: 'grocery',
-          })
-        }
-      >
+      <View style={styles.productCard}>
         {img ? (
-          <Image source={{ uri: img }} style={styles.storeImage} resizeMode="cover" />
+          <Image source={{ uri: img }} style={styles.productImage} resizeMode="contain" />
         ) : (
-          <View style={[styles.storeImage, styles.storeImagePlaceholder]}>
+          <View style={[styles.productImage, styles.productImagePlaceholder]}>
             <Text style={{ fontSize: 40 }}>🛒</Text>
           </View>
         )}
 
-        {!!eta && (
-          <View style={styles.etaBadge}>
-            <Feather name="zap" size={10} color="#FFF" />
-            <Text style={styles.etaText}>{eta} min</Text>
+        <View style={styles.productBody}>
+          <Text style={styles.productName} numberOfLines={2}>{name}</Text>
+          {!!qtyDesc && <Text style={styles.productQtyDesc}>{qtyDesc}</Text>}
+          <View style={styles.priceRow}>
+            <Text style={styles.productPrice}>₹{price}</Text>
+            
+            {currentQty > 0 ? (
+              <View style={styles.qtyControls}>
+                <TouchableOpacity onPress={() => removeItem(spinId)} style={styles.qtyBtn}>
+                  <Feather name="minus" size={14} color={ORANGE} />
+                </TouchableOpacity>
+                <Text style={styles.qtyText}>{currentQty}</Text>
+                <TouchableOpacity onPress={() => addItem(v)} style={styles.qtyBtn}>
+                  <Feather name="plus" size={14} color={ORANGE} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity style={styles.addBtn} onPress={() => addItem(v)}>
+                <Text style={styles.addBtnText}>ADD</Text>
+              </TouchableOpacity>
+            )}
           </View>
-        )}
-
-        <View style={styles.storeBody}>
-          <Text style={styles.storeName} numberOfLines={1}>{name}</Text>
-          <Text style={styles.storeTag}>Instamart · Express Delivery</Text>
         </View>
-      </TouchableOpacity>
+      </View>
     );
   }
 
@@ -159,10 +259,10 @@ export default function SwiggyGroceryScreen({ navigation }: any) {
           <Feather name="arrow-left" size={20} color="#1A1A24" />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
-          <Text style={styles.headerTitle}>Grocery</Text>
+          <Text style={styles.headerTitle}>Instamart</Text>
           <View style={styles.poweredPill}>
             <View style={styles.dot} />
-            <Text style={styles.poweredText}>Powered by Swiggy Instamart</Text>
+            <Text style={styles.poweredText}>Powered by Swiggy</Text>
           </View>
         </View>
         <View style={{ width: 40 }} />
@@ -188,6 +288,7 @@ export default function SwiggyGroceryScreen({ navigation }: any) {
           placeholderTextColor="#BBB"
           value={query}
           onChangeText={handleSearch}
+          onSubmitEditing={submitSearch}
         />
         {query.length > 0 && (
           <TouchableOpacity onPress={() => handleSearch('')}>
@@ -219,26 +320,26 @@ export default function SwiggyGroceryScreen({ navigation }: any) {
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={ORANGE} />
-          <Text style={styles.loadingText}>Finding nearby stores…</Text>
+          <Text style={styles.loadingText}>Finding products…</Text>
         </View>
       ) : error ? (
         <View style={styles.center}>
           <Text style={styles.errorEmoji}>😕</Text>
           <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={loadData}>
+          <TouchableOpacity style={styles.retryBtn} onPress={submitSearch}>
             <Text style={styles.retryText}>Try Again</Text>
           </TouchableOpacity>
         </View>
-      ) : stores.length === 0 ? (
+      ) : products.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.errorEmoji}>🛒</Text>
-          <Text style={styles.errorText}>No stores found nearby</Text>
+          <Text style={styles.errorText}>No products found for "{query}"</Text>
         </View>
       ) : (
         <FlatList
-          data={stores}
-          keyExtractor={(item, i) => String(item.id ?? item.restaurantId ?? i)}
-          renderItem={renderStore}
+          data={products}
+          keyExtractor={(item, i) => String(item.productId ?? i)}
+          renderItem={renderProduct}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           numColumns={2}
@@ -246,11 +347,39 @@ export default function SwiggyGroceryScreen({ navigation }: any) {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={ORANGE} />}
         />
       )}
+
+      {/* Cart Bar */}
+      {cartItemCount > 0 && (
+        <View style={[styles.cartBarWrap, { paddingBottom: insets.bottom || 16 }]}>
+          <View style={styles.cartBar}>
+            <View>
+              <Text style={styles.cartItemsCount}>
+                {cartItemCount} item{cartItemCount > 1 ? 's' : ''} added
+              </Text>
+              <Text style={styles.cartTotal}>₹{cartTotal.toFixed(0)}</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.checkoutBtn}
+              onPress={handlePlaceOrder}
+              disabled={placing}
+            >
+              {placing ? (
+                <ActivityIndicator color="#FFF" size="small" />
+              ) : (
+                <>
+                  <Text style={styles.checkoutBtnText}>Checkout</Text>
+                  <Feather name="chevron-right" size={16} color="#FFF" />
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
 
-const CARD_W = (width - 52) / 2;
+const CARD_W = (width - 48) / 2;
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#FAFAFA' },
@@ -267,7 +396,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 17, fontWeight: '700', color: '#1A1A24' },
   poweredPill: {
     flexDirection: 'row', alignItems: 'center', marginTop: 3,
-    backgroundColor: '#E8F8F3', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12,
+    backgroundColor: PRIMARY, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12,
   },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: GREEN, marginRight: 5 },
   poweredText: { fontSize: 10, fontWeight: '700', color: GREEN },
@@ -295,28 +424,50 @@ const styles = StyleSheet.create({
   filterText: { fontSize: 12, fontWeight: '600', color: '#555' },
   filterTextActive: { color: '#FFF' },
   list: { paddingHorizontal: 16, paddingBottom: 100 },
-  storeRow: { justifyContent: 'space-between', marginBottom: 14 },
-  storeCard: {
-    width: CARD_W, backgroundColor: '#FFF', borderRadius: 16,
-    overflow: 'hidden',
-    shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 8, shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
+  storeRow: { justifyContent: 'space-between', marginBottom: 16 },
+  productCard: {
+    width: CARD_W, backgroundColor: '#FFF', borderRadius: 12,
+    overflow: 'hidden', padding: 8,
+    shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
-  storeImage: { width: '100%', height: 110 },
-  storeImagePlaceholder: { backgroundColor: '#E8F8F3', alignItems: 'center', justifyContent: 'center' },
-  etaBadge: {
-    position: 'absolute', top: 8, left: 8,
-    flexDirection: 'row', alignItems: 'center', gap: 3,
-    backgroundColor: GREEN, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 3,
+  productImage: { width: '100%', height: 100, borderRadius: 8, marginBottom: 8 },
+  productImagePlaceholder: { backgroundColor: '#F8F8F8', alignItems: 'center', justifyContent: 'center' },
+  productBody: { flex: 1 },
+  productName: { fontSize: 13, fontWeight: '600', color: '#1A1A24', marginBottom: 4, height: 34 },
+  productQtyDesc: { fontSize: 11, color: '#888', marginBottom: 8 },
+  priceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto' },
+  productPrice: { fontSize: 13, fontWeight: '700', color: '#1A1A24' },
+  addBtn: {
+    backgroundColor: '#FFF', borderWidth: 1, borderColor: ORANGE,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
   },
-  etaText: { fontSize: 10, color: '#FFF', fontWeight: '700' },
-  storeBody: { padding: 10 },
-  storeName: { fontSize: 13, fontWeight: '700', color: '#1A1A24', marginBottom: 3 },
-  storeTag: { fontSize: 10, color: '#999' },
+  addBtnText: { color: ORANGE, fontSize: 12, fontWeight: '700' },
+  qtyControls: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#FFF', borderWidth: 1, borderColor: ORANGE,
+    borderRadius: 8, overflow: 'hidden',
+  },
+  qtyBtn: { paddingHorizontal: 8, paddingVertical: 6, backgroundColor: '#FFF' },
+  qtyText: { fontSize: 12, fontWeight: '700', color: ORANGE, paddingHorizontal: 4 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
   loadingText: { marginTop: 14, fontSize: 14, color: '#999' },
   errorEmoji: { fontSize: 48, marginBottom: 12 },
   errorText: { fontSize: 15, color: '#666', textAlign: 'center', marginBottom: 20 },
   retryBtn: { paddingHorizontal: 28, paddingVertical: 12, borderRadius: 24, backgroundColor: ORANGE },
   retryText: { fontSize: 14, fontWeight: '700', color: '#FFF' },
+  cartBarWrap: {
+    position: 'absolute', bottom: 0, left: 0, right: 0,
+    backgroundColor: '#FFF',
+    borderTopWidth: 1, borderTopColor: '#EEE',
+    paddingHorizontal: 16, paddingTop: 12,
+  },
+  cartBar: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: GREEN, borderRadius: 16, paddingHorizontal: 20, paddingVertical: 14,
+  },
+  cartItemsCount: { fontSize: 12, color: '#E8F8F3', fontWeight: '500', marginBottom: 2 },
+  cartTotal: { fontSize: 16, color: '#FFF', fontWeight: '700' },
+  checkoutBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  checkoutBtnText: { fontSize: 16, fontWeight: '700', color: '#FFF' },
 });
