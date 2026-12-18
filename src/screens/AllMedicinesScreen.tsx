@@ -15,7 +15,7 @@ import {
 import { CustomLoader } from '../components/CustomLoader';
 import { Text } from '../components/Text';
 import { TextInput } from '../components/TextInput';
-import Feather from 'react-native-vector-icons/Feather';
+import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRef } from 'react';
 import { supabase } from '../lib/supabase';

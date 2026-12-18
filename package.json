@@ -29,6 +29,7 @@
     "base-64": "^1.0.0",
     "engine.io-client": "^6.6.6",
     "js-sha256": "^1.0.0",
+    "lottie-react-native": "^7.5.2",
     "react": "19.2.3",
     "react-native": "0.85.3",
     "react-native-config": "^1.6.1",

@@ -17,7 +17,7 @@ import { CustomLoader } from '../components/CustomLoader';
 import axios from 'axios';
 import RazorpayCheckout from 'react-native-razorpay';
 import { Text } from '../components/Text';
-import Feather from 'react-native-vector-icons/Feather';
+import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '../store/useAppStore';
 import Animated, { FadeIn, FadeInDown, SlideInDown, SlideOutDown } from 'react-native-reanimated';
@@ -26,9 +26,9 @@ import Config from 'react-native-config';
 const { width } = Dimensions.get('window');
 
 const DELIVERY_INSTRUCTIONS = [
-  { id: 'security', label: 'Leave near security', icon: 'shield' },
-  { id: 'nocall', label: 'Do not call', icon: 'phone-off' },
-  { id: 'nobell', label: 'Do not ring the bell', icon: 'bell-off' },
+  { id: 'security', label: 'Leave near security', icon: 'shield' as const },
+  { id: 'nocall', label: 'Do not call', icon: 'phone-off' as const },
+  { id: 'nobell', label: 'Do not ring the bell', icon: 'bell-off' as const },
 ];
 
 export default function CartScreen({ navigation }: any) {
@@ -437,7 +437,7 @@ export default function CartScreen({ navigation }: any) {
                 disabled={loading}
               >
                 {loading ? (
-                  <CustomLoader size={24} />
+                  <CustomLoader size={24} color="#FFFFFF" />
                 ) : (
                   <>
                     <Text style={styles.checkoutText}>Pay ₹{cartTotal.toFixed(2)}</Text>

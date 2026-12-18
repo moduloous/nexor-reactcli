@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
-import { View, StyleSheet, TouchableOpacity, StatusBar, Dimensions, Image } from 'react-native';
+import React, { useCallback } from 'react';
+import { View, StyleSheet, TouchableOpacity, Dimensions, Image } from 'react-native';
 import { Text } from '../components/Text';
-import Feather from 'react-native-vector-icons/Feather';
+import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useOnOpen } from '../navigation/serviceTransition';
 import Animated, { 
   useSharedValue, 
   useAnimatedStyle, 
@@ -12,6 +13,7 @@ import Animated, {
   withSequence,
   FadeIn
 } from 'react-native-reanimated';
+import FocusedStatusBar from '../components/FocusedStatusBar';
 
 const { width } = Dimensions.get('window');
 
@@ -29,7 +31,7 @@ export default function CategoryComingSoonScreen({ route, navigation }: any) {
   
   const rotation = useSharedValue(0);
 
-  useEffect(() => {
+  useOnOpen(useCallback(() => {
     rotation.value = withRepeat(
       withSequence(
         withTiming(-2, { duration: 1500, easing: Easing.inOut(Easing.ease) }),
@@ -38,7 +40,7 @@ export default function CategoryComingSoonScreen({ route, navigation }: any) {
       -1,
       true
     );
-  }, []);
+  }, [rotation]));
 
   const animatedTagStyle = useAnimatedStyle(() => {
     return {
@@ -52,7 +54,7 @@ export default function CategoryComingSoonScreen({ route, navigation }: any) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor={BG_COLOR} />
+      <FocusedStatusBar barStyle="dark-content" backgroundColor={BG_COLOR} />
       
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
@@ -115,7 +117,7 @@ export default function CategoryComingSoonScreen({ route, navigation }: any) {
               <Text style={styles.brandText}>NEXORSUPER</Text>
               
               <Image 
-                source={{ uri: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/assets/noxorlogo.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJhc3NldHMvbm94b3Jsb2dvLnBuZyIsInNjb3BlIjoiZG93bmxvYWQiLCJpYXQiOjE3ODQ3MDQ2MjgsImV4cCI6MTgxNjI0MDYyOH0.GpNodQ3zCNnNL5LCKxmnX8VrGalTFhnRER-SwUW_owg' }}
+                source={require('../assets/nexor-logo.png')}
                 style={styles.logo}
                 resizeMode="contain"
               />
@@ -338,7 +340,6 @@ const styles = StyleSheet.create({
     width: 120,
     height: 35,
     marginBottom: 16,
-    mixBlendMode: 'multiply',
   },
   launchingText: {
     fontSize: 28,

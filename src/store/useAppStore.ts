@@ -67,8 +67,13 @@ export interface AppState {
 
   // Swiggy OAuth — PKCE code verifier (stored before OAuth redirect, cleared after use)
   swiggyCodeVerifier: string | null;
-  /** True once the user has successfully linked their Swiggy account */
-  isSwiggyConnected: boolean;
+  /** 'unknown' until the backend has answered for this user */
+  swiggyStatus: 'unknown' | 'connected' | 'disconnected';
+  /**
+   * One-time "connect Swiggy" step. Set by LoginScreen before it signs in, so
+   * it never appears on an ordinary app launch.
+   */
+  swiggyGate: 'none' | 'checking' | 'prompt';
 
   // Auth Actions
   setAuth: (accessToken: string, refreshToken: string, user: UserProfile | any) => void;
@@ -93,7 +98,8 @@ export interface AppState {
   // Swiggy OAuth Actions
   setSwiggyCodeVerifier: (verifier: string) => void;
   clearSwiggyCodeVerifier: () => void;
-  setSwiggyConnected: (connected: boolean) => void;
+  setSwiggyStatus: (status: AppState['swiggyStatus']) => void;
+  setSwiggyGate: (gate: AppState['swiggyGate']) => void;
 }
 
 // ─── Helpers ──────────────────────────────────────────────
@@ -119,7 +125,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   orders: [],
   alertData: { visible: false, title: '', message: '' },
   swiggyCodeVerifier: null,
-  isSwiggyConnected: false,
+  swiggyStatus: 'unknown',
+  swiggyGate: 'none',
 
   // Auth Actions
   setAuth: (accessToken, refreshToken, user) =>
@@ -136,7 +143,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       cartTotal: 0,
       orders: [],
       swiggyCodeVerifier: null,
-      isSwiggyConnected: false,
+      swiggyStatus: 'unknown',
+      swiggyGate: 'none',
     }),
 
   setLoading: (loading) =>
@@ -193,5 +201,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Swiggy OAuth Actions
   setSwiggyCodeVerifier: (verifier) => set({ swiggyCodeVerifier: verifier }),
   clearSwiggyCodeVerifier: () => set({ swiggyCodeVerifier: null }),
-  setSwiggyConnected: (connected) => set({ isSwiggyConnected: connected }),
+  setSwiggyStatus: (status) => set({ swiggyStatus: status }),
+  setSwiggyGate: (gate) => set({ swiggyGate: gate }),
 }));

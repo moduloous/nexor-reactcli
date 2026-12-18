@@ -12,7 +12,7 @@ import {
   Platform,
 } from 'react-native';
 import { Text } from '../components/Text';
-import Feather from 'react-native-vector-icons/Feather';
+import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '../store/useAppStore';
 import Animated, { FadeInUp } from 'react-native-reanimated';
@@ -20,9 +20,9 @@ import axios from 'axios';
 import { launchImageLibrary } from 'react-native-image-picker';
 
 const DELIVERY_INSTRUCTIONS = [
-  { id: 'security', label: 'Leave near security', icon: 'shield' },
-  { id: 'nocall', label: 'Do not call', icon: 'phone-off' },
-  { id: 'nobell', label: 'Do not ring the bell', icon: 'bell-off' },
+  { id: 'security', label: 'Leave near security', icon: 'shield' as const },
+  { id: 'nocall', label: 'Do not call', icon: 'phone-off' as const },
+  { id: 'nobell', label: 'Do not ring the bell', icon: 'bell-off' as const },
 ];
 
 export default function PrescriptionOrderScreen({ navigation }: any) {

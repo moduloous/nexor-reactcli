@@ -1,13 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
-  View,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  StatusBar,
-  Dimensions,
-  Image,
+  View, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Image,
 } from 'react-native';
+import LinearGradient from 'react-native-linear-gradient';
 import { Text } from '../components/Text';
 import { TextInput } from '../components/TextInput';
 import Animated, { FadeInDown, FadeOut, useSharedValue, useAnimatedStyle, withRepeat, withTiming, withSequence } from 'react-native-reanimated';
@@ -35,9 +30,14 @@ const SkeletonBlock = ({ width, height, borderRadius, style }: any) => {
   );
 };
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Feather from 'react-native-vector-icons/Feather';
+import { openService, usePreloadServices } from '../navigation/serviceTransition';
+import Feather from '@react-native-vector-icons/feather';
+import FocusedStatusBar from '../components/FocusedStatusBar';
+import TravelFan from '../components/home/TravelFan';
 
 const { width, height } = Dimensions.get('window');
+
+const SERVICES = ['SwiggyGrocery', 'SwiggyFood', 'Medicines', 'Events', 'Stays', 'Travel', 'CategoryComingSoon'] as const;
 
 const CATEGORIES = [
   { id: 'grocery', icon: '🍉', imageUrl: 'https://ajfonpzetlpmenxemofe.supabase.co/storage/v1/object/sign/app%20icons/grocery.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV85NjQ3ZWJkYy1kYmRiLTQyYTgtOGRkOS1mMjliZWM0ZTU5NzEiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJhcHAgaWNvbnMvZ3JvY2VyeS5wbmciLCJzY29wZSI6ImRvd25sb2FkIiwiaWF0IjoxNzgzMzIyNjAyLCJleHAiOjE4MTQ4NTg2MDJ9.D-MEEoTnkWX3iZ51GloA-EIYYIkG9PsrN2JuJ6PGsWM', title: 'Grocery' },
@@ -61,6 +61,18 @@ export default function HomeScreen({ navigation }: any) {
   const [isReady, setIsReady] = useState(false);
   const TOTAL_IMAGES = 13;
 
+  usePreloadServices(navigation, SERVICES, isReady);
+
+  const open = (cat: (typeof CATEGORIES)[number]) => {
+    if (cat.id === 'medicine') openService(navigation, 'Medicines');
+    else if (cat.id === 'grocery' || cat.id === 'quick') openService(navigation, 'SwiggyGrocery');
+    else if (cat.id === 'food') openService(navigation, 'SwiggyFood');
+    else if (cat.id === 'events') openService(navigation, 'Events');
+    else if (cat.id === 'stays') openService(navigation, 'Stays');
+    else if (cat.id === 'travel') openService(navigation, 'Travel');
+    else openService(navigation, 'CategoryComingSoon', { category: cat.title });
+  };
+
   const handleImageLoad = () => {
     setImagesLoaded(prev => prev + 1);
   };
@@ -81,12 +93,19 @@ export default function HomeScreen({ navigation }: any) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
+      <FocusedStatusBar barStyle={isReady ? 'light-content' : 'dark-content'} backgroundColor="transparent" translucent />
       <ScrollView contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 32 }]} showsVerticalScrollIndicator={false}>
+        {/* Sky at the top, fading into the white page; it scrolls with the content. */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={SKY}
+          locations={SKY_STOPS}
+          style={[styles.sky, { height: insets.top + 520 }]}
+        />
         <View style={styles.header}>
           <View style={styles.logoContainer}>
             <Image 
-              source={{ uri: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/assets/noxorlogo.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJhc3NldHMvbm94b3Jsb2dvLnBuZyIsInNjb3BlIjoiZG93bmxvYWQiLCJpYXQiOjE3ODQ3MDQ2MjgsImV4cCI6MTgxNjI0MDYyOH0.GpNodQ3zCNnNL5LCKxmnX8VrGalTFhnRER-SwUW_owg' }} 
+              source={require('../assets/nexor-logo.png')} 
               style={styles.logoImage} 
               resizeMode="contain" 
               onLoad={handleImageLoad}
@@ -140,21 +159,11 @@ export default function HomeScreen({ navigation }: any) {
               key={cat.id}
               style={styles.categoryItem}
               activeOpacity={0.7}
-              onPress={() => {
-                if (cat.id === 'medicine') {
-                  navigation.navigate('Medicines');
-                } else if (cat.id === 'grocery' || cat.id === 'quick') {
-                  navigation.navigate('SwiggyConnect', { mode: 'grocery' });
-                } else if (cat.id === 'food') {
-                  navigation.navigate('SwiggyConnect', { mode: 'food' });
-                } else {
-                  navigation.navigate('CategoryComingSoon', { category: cat.title });
-                }
-              }}
+              onPress={() => open(cat)}
             >
               {cat.imageUrl ? (
-                <Image 
-                  source={{ uri: cat.imageUrl }} 
+                <Image
+                  source={{ uri: cat.imageUrl }}
                   style={styles.categoryImage} 
                   resizeMode="contain" 
                   onLoad={handleImageLoad}
@@ -177,6 +186,12 @@ export default function HomeScreen({ navigation }: any) {
             onLoad={handleImageLoad}
             onError={handleImageLoad}
           />
+        </Animated.View>
+
+        <Animated.View entering={FadeInDown.delay(400).duration(600)} style={styles.tripsSection}>
+          <Text style={styles.dealsTitle}>Where to next?</Text>
+          <Text style={styles.tripsSub}>Top-rated escapes, with flights on Nexor</Text>
+          <TravelFan onBook={(to) => openService(navigation, 'Travel', { to })} />
         </Animated.View>
 
         <View style={styles.spacer} />
@@ -222,7 +237,16 @@ export default function HomeScreen({ navigation }: any) {
   );
 }
 
+const SKY = ['#5DB9F6', '#6AB6F5', '#86BEF6', '#B9D9FA', '#E6F1FD', '#FFFFFF'];
+const SKY_STOPS = [0, 0.25, 0.5, 0.72, 0.88, 1];
+
 const styles = StyleSheet.create({
+  sky: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
   container: {
     flex: 1,
     backgroundColor: '#FFF',
@@ -244,6 +268,7 @@ const styles = StyleSheet.create({
     width: 105,
     height: 36,
     marginLeft: -16,
+    // The logo file has a white background; let the sky show through it.
   },
   headerRight: {
     flexDirection: 'row',
@@ -252,14 +277,14 @@ const styles = StyleSheet.create({
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F3F1F8',
+    backgroundColor: 'rgba(255,255,255,0.92)',
     borderRadius: 30,
     paddingLeft: 22,
     paddingRight: 6,
     height: 54,
     marginBottom: 32,
     borderWidth: 1,
-    borderColor: '#E8E4F0',
+    borderColor: 'rgba(255,255,255,0.6)',
   },
   searchInput: {
     flex: 1,
@@ -306,6 +331,14 @@ const styles = StyleSheet.create({
   },
   dealsSection: {
     marginTop: -4,
+  },
+  tripsSection: {
+    marginTop: 32,
+  },
+  tripsSub: {
+    fontSize: 14,
+    color: '#6B7280',
+    marginTop: -10,
   },
   dealsTitle: {
     fontSize: 24,

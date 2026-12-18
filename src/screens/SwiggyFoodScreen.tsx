@@ -1,307 +1,288 @@
-/**
- * SwiggyFoodScreen
- *
- * Food delivery experience powered by Swiggy MCP.
- * Shows saved addresses → restaurants list → tapping opens menu.
- */
+/** Food delivery home: address, search, cuisines and nearby restaurants. */
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  TextInput,
-  StatusBar,
-  Dimensions,
-  Image,
+  FlatList, Image, RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Feather from 'react-native-vector-icons/Feather';
-import { getSwiggyAddresses, searchSwiggyRestaurants } from '../api/swiggy.api';
+import Feather from '@react-native-vector-icons/feather';
+import { Text } from '../components/Text';
+import { useOnOpen } from '../navigation/serviceTransition';
+import { TextInput } from '../components/TextInput';
+import AddressPicker from '../components/AddressPicker';
+import ConnectSwiggyNotice from '../components/ConnectSwiggyNotice';
+import {
+  errorMessage, FoodLocation, forgetRecent, getSwiggyAddresses, isSwiggyDisconnected, searchSwiggyRestaurants,
+} from '../api/swiggy.api';
+import type { Address, Restaurant } from '../api/swiggy.mappers';
+import { useAppStore } from '../store/useAppStore';
+import FocusedStatusBar from '../components/FocusedStatusBar';
+import { CustomLoader } from '../components/CustomLoader';
 
-const { width } = Dimensions.get('window');
-const ORANGE = '#FF5200';
+const CUISINES = ['Biryani', 'Pizza', 'South Indian', 'Burger', 'Chinese', 'Rolls', 'Thali', 'Desserts'];
+
+type Phase = 'loading' | 'ready' | 'error' | 'disconnected';
 
 export default function SwiggyFoodScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
+  const userLocation = useAppStore((s) => s.userLocation);
 
-  const [addresses, setAddresses] = useState<any[]>([]);
-  const [selectedAddress, setSelectedAddress] = useState<any>(null);
-  const [restaurants, setRestaurants] = useState<any[]>([]);
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [address, setAddress] = useState<Address | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  useEffect(() => {
-    loadData();
+  const requestId = useRef(0); // ignores replies to superseded searches
+  const reachedEnd = useRef(false);
+  const locationRef = useRef<FoodLocation | null>(null);
+
+  const fail = useCallback((e: any) => {
+    if (isSwiggyDisconnected(e)) return setPhase('disconnected');
+    setError(errorMessage(e));
+    setPhase('error');
   }, []);
 
-  useEffect(() => {
-    if (selectedAddress) {
-      loadRestaurants(selectedAddress.id, query);
-    }
-  }, [selectedAddress]);
-
-  async function loadData() {
+  const search = useCallback(async (text: string) => {
+    const loc = locationRef.current;
+    if (!loc) return;
+    const id = ++requestId.current;
+    reachedEnd.current = false;
     try {
-      setLoading(true);
-      setError(null);
-      const addrResult = await getSwiggyAddresses();
-      const addrList: any[] = addrResult?.content?.[0]?.text
-        ? JSON.parse(addrResult.content[0].text)
-        : addrResult?.addresses ?? addrResult?.data ?? [];
-      setAddresses(addrList);
-      if (addrList.length > 0) {
-        setSelectedAddress(addrList[0]);
-        await loadRestaurants(addrList[0].id, '');
-      }
-    } catch (e: any) {
-      setError(e.message || 'Failed to load data');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function loadRestaurants(addressId: string, q: string) {
-    try {
-      setError(null);
-      const result = await searchSwiggyRestaurants(addressId, q);
-      const list: any[] = result?.content?.[0]?.text
-        ? JSON.parse(result.content[0].text)
-        : result?.restaurants ?? result?.data ?? [];
+      const list = await searchSwiggyRestaurants(loc, text);
+      if (id !== requestId.current) return;
       setRestaurants(list);
-    } catch (e: any) {
-      setError(e.message || 'Failed to load restaurants');
+      setPhase('ready');
+    } catch (e) {
+      if (id === requestId.current) fail(e);
     }
-  }
+  }, [fail]);
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await loadData();
-    setRefreshing(false);
-  }, []);
+  const load = useCallback(async () => {
+    try {
+      const list = await getSwiggyAddresses();
+      setAddresses(list);
+      const current = list.find((a) => a.id === locationRef.current?.addressId) ?? list[0] ?? null;
+      setAddress(current);
+      if (current) locationRef.current = { addressId: current.id };
+      else if (userLocation) locationRef.current = userLocation;
+      else {
+        setError('Add a delivery address in your Swiggy account to see restaurants near you.');
+        setPhase('error');
+        return;
+      }
+      await search(query.trim());
+    } catch (e) {
+      fail(e);
+    }
+  }, [fail, query, search, userLocation]);
 
-  const handleSearch = (text: string) => {
-    setQuery(text);
-    if (selectedAddress) {
-      loadRestaurants(selectedAddress.id, text);
+  useOnOpen(load);
+
+  // Debounced typing
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return; }
+    const timer = setTimeout(() => {
+      if (!locationRef.current) return;
+      setPhase('loading');
+      search(query.trim());
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [query, search]);
+
+  const loadMore = async () => {
+    const loc = locationRef.current;
+    if (!loc || loadingMore || reachedEnd.current || phase !== 'ready' || !restaurants.length) return;
+    const id = requestId.current;
+    setLoadingMore(true);
+    try {
+      const next = await searchSwiggyRestaurants(loc, query.trim(), restaurants.length);
+      if (id !== requestId.current) return;
+      const known = new Set(restaurants.map((r) => r.id));
+      const fresh = next.filter((r) => !known.has(r.id));
+      if (fresh.length) setRestaurants([...restaurants, ...fresh]);
+      else reachedEnd.current = true;
+    } catch {
+      reachedEnd.current = true;
+    } finally {
+      setLoadingMore(false);
     }
   };
 
-  function renderRestaurant({ item }: { item: any }) {
-    const name = item.name ?? item.restaurantName ?? item.title ?? 'Restaurant';
-    const cuisine = Array.isArray(item.cuisines) ? item.cuisines.join(', ') : (item.cuisine ?? '');
-    const rating = item.avgRating ?? item.rating ?? '';
-    const eta = item.deliveryTime ?? item.eta ?? '';
-    const img = item.cloudinaryImageId
-      ? `https://media-assets.swiggy.com/swiggy/image/upload/fl_lossy,f_auto,q_auto,w_660/${item.cloudinaryImageId}`
-      : null;
+  const chooseAddress = (a: Address) => {
+    setPickerOpen(false);
+    setAddress(a);
+    locationRef.current = { addressId: a.id };
+    setPhase('loading');
+    search(query.trim());
+  };
 
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.85}
-        onPress={() =>
-          navigation.navigate('SwiggyRestaurant', {
-            restaurantId: item.id ?? item.restaurantId,
-            name,
-            addressId: selectedAddress?.id || selectedAddress?.address_id
-          })
-        }
-      >
-        {img ? (
-          <Image source={{ uri: img }} style={styles.cardImage} resizeMode="cover" />
-        ) : (
-          <View style={[styles.cardImage, styles.cardImagePlaceholder]}>
-            <Text style={{ fontSize: 36 }}>🍽️</Text>
+  const retry = () => { forgetRecent(); setPhase('loading'); load(); };
+  const refresh = async () => { setRefreshing(true); forgetRecent(); await load(); setRefreshing(false); };
+
+  const renderRestaurant = ({ item }: { item: Restaurant }) => (
+    <TouchableOpacity
+      style={[styles.card, !item.isOpen && styles.closed]}
+      activeOpacity={0.8}
+      disabled={!item.isOpen}
+      onPress={() => navigation.navigate('SwiggyRestaurant', {
+        restaurant: item, address, location: locationRef.current,
+      })}
+    >
+      {item.image ? (
+        <Image source={{ uri: item.image }} style={styles.image} resizeMode="cover" />
+      ) : (
+        <View style={[styles.image, styles.imageEmpty]}><Feather name="image" size={24} color="#B9B4C6" /></View>
+      )}
+      <View style={styles.cardBody}>
+        <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+        {!!item.rating && (
+          <View style={styles.inline}>
+            <Feather name="star" size={13} color="#1E7F4F" />
+            <Text style={styles.rating}>{item.rating}</Text>
           </View>
         )}
-
-        {/* Rating badge */}
-        {!!rating && (
-          <View style={styles.ratingBadge}>
-            <Text style={styles.ratingText}>⭐ {rating}</Text>
-          </View>
-        )}
-
-        <View style={styles.cardBody}>
-          <Text style={styles.cardName} numberOfLines={1}>{name}</Text>
-          <Text style={styles.cardCuisine} numberOfLines={1}>{cuisine}</Text>
-          <View style={styles.cardMeta}>
-            {!!eta && (
-              <View style={styles.metaPill}>
-                <Feather name="clock" size={11} color={ORANGE} />
-                <Text style={styles.metaText}>{eta} min</Text>
-              </View>
-            )}
-          </View>
-        </View>
-      </TouchableOpacity>
-    );
-  }
+        {!!item.cuisines && <Text style={styles.meta} numberOfLines={1}>{item.cuisines}</Text>}
+        <Text style={styles.meta}>
+          {item.isOpen ? [item.eta, item.distance].filter(Boolean).join(', ') : 'Closed right now'}
+        </Text>
+        {!!item.offer && item.isOpen && <Text style={styles.offer} numberOfLines={1}>{item.offer}</Text>}
+      </View>
+    </TouchableOpacity>
+  );
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFF" />
+      <FocusedStatusBar barStyle="dark-content" backgroundColor="#FFF" />
 
-      {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Feather name="arrow-left" size={20} color="#1A1A24" />
+        <TouchableOpacity style={styles.back} onPress={() => navigation.goBack()} accessibilityLabel="Back">
+          <Feather name="arrow-left" size={22} color="#1A1A24" />
         </TouchableOpacity>
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerTitle}>Food Delivery</Text>
-          <View style={styles.poweredPill}>
-            <View style={styles.dot} />
-            <Text style={styles.poweredText}>Powered by Swiggy</Text>
+        <TouchableOpacity style={styles.address} disabled={!addresses.length} onPress={() => setPickerOpen(true)}>
+          <View style={styles.inline}>
+            <Text style={styles.addressLabel} numberOfLines={1}>{address?.label ?? 'Food delivery'}</Text>
+            {addresses.length > 0 && <Feather name="chevron-down" size={18} color="#1A1A24" />}
           </View>
-        </View>
-        <View style={{ width: 40 }} />
+          <Text style={styles.addressDetail} numberOfLines={1}>{address?.detail || 'Powered by Swiggy'}</Text>
+        </TouchableOpacity>
       </View>
 
-      {/* Address selector */}
-      {addresses.length > 0 && (
-        <View style={styles.addressBar}>
-          <Feather name="map-pin" size={14} color={ORANGE} />
-          <Text style={styles.addressText} numberOfLines={1}>
-            {selectedAddress?.addressLine1 ?? selectedAddress?.flatNo ?? selectedAddress?.title ?? 'Your Location'}
-          </Text>
-          <Feather name="chevron-down" size={14} color="#999" />
-        </View>
-      )}
-
-      {/* Search */}
-      <View style={styles.searchRow}>
-        <Feather name="search" size={16} color="#999" style={{ marginRight: 10 }} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search restaurants or cuisine…"
-          placeholderTextColor="#BBB"
-          value={query}
-          onChangeText={handleSearch}
-        />
-        {query.length > 0 && (
-          <TouchableOpacity onPress={() => handleSearch('')}>
-            <Feather name="x" size={16} color="#999" />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* Content */}
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={ORANGE} />
-          <Text style={styles.loadingText}>Fetching nearby restaurants…</Text>
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <Text style={styles.errorEmoji}>😕</Text>
-          <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={loadData}>
-            <Text style={styles.retryText}>Try Again</Text>
-          </TouchableOpacity>
-        </View>
-      ) : restaurants.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.errorEmoji}>🍽️</Text>
-          <Text style={styles.errorText}>No restaurants found nearby</Text>
-        </View>
+      {phase === 'disconnected' ? (
+        <ConnectSwiggyNotice onConnect={() => navigation.replace('SwiggyConnect', { mode: 'food' })} />
       ) : (
-        <FlatList
-          data={restaurants}
-          keyExtractor={(item, i) => String(item.id ?? item.restaurantId ?? i)}
-          renderItem={renderRestaurant}
-          contentContainerStyle={styles.list}
-          showsVerticalScrollIndicator={false}
-          numColumns={2}
-          columnWrapperStyle={styles.row}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={ORANGE} />}
-        />
+        <>
+          <View style={styles.search}>
+            <Feather name="search" size={18} color="#706B82" />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search restaurants or cuisines"
+              placeholderTextColor="#857F95"
+              value={query}
+              onChangeText={setQuery}
+              returnKeyType="search"
+            />
+            {!!query && (
+              <TouchableOpacity onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+                <Feather name="x" size={18} color="#706B82" />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+              {CUISINES.map((c) => {
+                const active = query === c;
+                return (
+                  <TouchableOpacity key={c} style={[styles.chip, active && styles.chipActive]} onPress={() => setQuery(active ? '' : c)}>
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{c}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          {phase === 'loading' ? (
+            <View style={styles.center}><CustomLoader size={44} /></View>
+          ) : phase === 'error' ? (
+            <View style={styles.center}>
+              <Text style={styles.message}>{error}</Text>
+              <TouchableOpacity style={styles.retry} onPress={retry}><Text style={styles.retryText}>Try again</Text></TouchableOpacity>
+            </View>
+          ) : (
+            <FlatList
+              data={restaurants}
+              keyExtractor={(r) => r.id}
+              renderItem={renderRestaurant}
+              contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              onEndReached={loadMore}
+              onEndReachedThreshold={0.5}
+              ListHeaderComponent={restaurants.length ? (
+                <Text style={styles.heading}>{query ? `Results for “${query.trim()}”` : 'Restaurants near you'}</Text>
+              ) : null}
+              ListEmptyComponent={
+                <Text style={styles.empty}>
+                  {query ? 'No restaurants match that search.' : 'No restaurants deliver here right now.'}
+                </Text>
+              }
+              ListFooterComponent={loadingMore ? <CustomLoader size={26} style={styles.more} /> : null}
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+            />
+          )}
+        </>
       )}
+
+      <AddressPicker
+        visible={pickerOpen}
+        addresses={addresses}
+        selectedId={address?.id}
+        onSelect={chooseAddress}
+        onClose={() => setPickerOpen(false)}
+      />
     </View>
   );
 }
 
-const CARD_W = (width - 52) / 2;
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FAFAFA' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    backgroundColor: '#FFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0EEF6',
+  container: { flex: 1, backgroundColor: '#FFF' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10 },
+  back: { width: 44, height: 44, justifyContent: 'center' },
+  address: { flex: 1 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  addressLabel: { fontSize: 18, fontWeight: '700', color: '#1A1A24', flexShrink: 1 },
+  addressDetail: { fontSize: 13, color: '#706B82', marginTop: 1 },
+  search: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, height: 50, marginHorizontal: 16, marginTop: 4,
+    paddingHorizontal: 18, borderRadius: 25, backgroundColor: '#F3F1F8',
   },
-  backBtn: {
-    width: 40, height: 40, borderRadius: 20,
-    backgroundColor: '#F5F5F8', alignItems: 'center', justifyContent: 'center',
-  },
-  headerCenter: { flex: 1, alignItems: 'center' },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: '#1A1A24' },
-  poweredPill: {
-    flexDirection: 'row', alignItems: 'center',
-    marginTop: 3, backgroundColor: '#FFF2EC',
-    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: ORANGE, marginRight: 5 },
-  poweredText: { fontSize: 10, fontWeight: '700', color: ORANGE },
-  addressBar: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 16, paddingVertical: 10,
-    backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F0EEF6',
-    gap: 6,
-  },
-  addressText: { flex: 1, fontSize: 13, color: '#333', fontWeight: '500' },
-  searchRow: {
-    flexDirection: 'row', alignItems: 'center',
-    marginHorizontal: 16, marginVertical: 12,
-    backgroundColor: '#FFF', borderRadius: 14,
-    paddingHorizontal: 14, paddingVertical: 10,
-    borderWidth: 1, borderColor: '#EEE',
-    shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 2,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: '#1A1A24' },
-  list: { paddingHorizontal: 16, paddingBottom: 100 },
-  row: { justifyContent: 'space-between', marginBottom: 14 },
-  card: {
-    width: CARD_W, backgroundColor: '#FFF', borderRadius: 16,
-    overflow: 'hidden',
-    shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 8, shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-  },
-  cardImage: { width: '100%', height: 110 },
-  cardImagePlaceholder: {
-    backgroundColor: '#FFF2EC', alignItems: 'center', justifyContent: 'center',
-  },
-  ratingBadge: {
-    position: 'absolute', top: 8, right: 8,
-    backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 10,
-    paddingHorizontal: 7, paddingVertical: 2,
-  },
-  ratingText: { fontSize: 10, color: '#FFF', fontWeight: '700' },
-  cardBody: { padding: 10 },
-  cardName: { fontSize: 13, fontWeight: '700', color: '#1A1A24', marginBottom: 2 },
-  cardCuisine: { fontSize: 11, color: '#999', marginBottom: 6 },
-  cardMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  metaPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 3,
-    backgroundColor: '#FFF2EC', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 8,
-  },
-  metaText: { fontSize: 10, color: ORANGE, fontWeight: '600' },
+  searchInput: { flex: 1, fontSize: 15, color: '#1A1A24', paddingVertical: 0 },
+  chips: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
+  chip: { paddingHorizontal: 16, height: 38, justifyContent: 'center', borderRadius: 19, backgroundColor: '#F3F1F8' },
+  chipActive: { backgroundColor: '#302D3A' },
+  chipText: { fontSize: 14, fontWeight: '500', color: '#3D3948' },
+  chipTextActive: { color: '#FFF' },
+  list: { paddingHorizontal: 16 },
+  heading: { fontSize: 20, fontWeight: '700', color: '#1A1A24', marginBottom: 6, marginTop: 4 },
+  card: { flexDirection: 'row', paddingVertical: 12, gap: 14 },
+  closed: { opacity: 0.5 },
+  image: { width: 112, height: 112, borderRadius: 16, backgroundColor: '#F3F1F8' },
+  imageEmpty: { alignItems: 'center', justifyContent: 'center' },
+  cardBody: { flex: 1, justifyContent: 'center', gap: 3 },
+  name: { fontSize: 17, fontWeight: '700', color: '#1A1A24' },
+  rating: { fontSize: 14, fontWeight: '600', color: '#1E7F4F' },
+  meta: { fontSize: 13, color: '#706B82' },
+  offer: { fontSize: 13, fontWeight: '600', color: '#B4420B' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
-  loadingText: { marginTop: 14, fontSize: 14, color: '#999' },
-  errorEmoji: { fontSize: 48, marginBottom: 12 },
-  errorText: { fontSize: 15, color: '#666', textAlign: 'center', marginBottom: 20 },
-  retryBtn: {
-    paddingHorizontal: 28, paddingVertical: 12, borderRadius: 24, backgroundColor: ORANGE,
-  },
-  retryText: { fontSize: 14, fontWeight: '700', color: '#FFF' },
+  message: { fontSize: 15, color: '#3D3948', textAlign: 'center', lineHeight: 22, marginBottom: 20 },
+  retry: { backgroundColor: '#302D3A', borderRadius: 24, paddingHorizontal: 28, paddingVertical: 13 },
+  retryText: { color: '#FFF', fontSize: 15, fontWeight: '700' },
+  empty: { fontSize: 15, color: '#706B82', textAlign: 'center', marginTop: 60 },
+  more: { marginVertical: 16 },
 });

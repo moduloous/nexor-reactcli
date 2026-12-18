@@ -1,26 +1,19 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  View,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  StatusBar,
-  Image,
-  Dimensions,
-  Platform,
-  Alert,
+  View, StyleSheet, ScrollView, TouchableOpacity, Image, Dimensions, Platform, Alert,
 } from 'react-native';
 import axios from 'axios';
 import { Text } from '../components/Text';
 import { TextInput } from '../components/TextInput';
-import Feather from 'react-native-vector-icons/Feather';
+import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
 import { useAppStore } from '../store/useAppStore';
 import { BlurView } from '@react-native-community/blur';
 import Config from 'react-native-config';
 import Animated, { FadeInUp, FadeOut, useSharedValue, useAnimatedStyle, withRepeat, withTiming, withSequence } from 'react-native-reanimated';
+import FocusedStatusBar from '../components/FocusedStatusBar';
 
 const SkeletonBlock = ({ width, height, borderRadius, style }: any) => {
   const opacity = useSharedValue(0.5);
@@ -74,6 +67,15 @@ const BENTO_ROWS = [
   ]
 ];
 
+const ACTION_ICONS = {
+  prescription: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/medicines_icons/order%20via.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJtZWRpY2luZXNfaWNvbnMvb3JkZXIgdmlhLnBuZyIsInNjb3BlIjoiZG93bmxvYWQiLCJpYXQiOjE3ODQ4MjQyOTgsImV4cCI6MTg3OTQzMjI5OH0.PKiSYNKmTVrc9xpCXfTEodZOHSl-H4w4FvS6FiMmdkk',
+  reorder: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/medicines_icons/reorder.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJtZWRpY2luZXNfaWNvbnMvcmVvcmRlci5wbmciLCJzY29wZSI6ImRvd25sb2FkIiwiaWF0IjoxNzg0ODI0MzQzLCJleHAiOjE4Nzk0MzIzNDN9.meeM8ZJyVZs3x-O2_4ao4Qoi4GMAptylhZKuCGAKU4s',
+  tests: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/medicines_icons/tests.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJtZWRpY2luZXNfaWNvbnMvdGVzdHMucG5nIiwic2NvcGUiOiJkb3dubG9hZCIsImlhdCI6MTc4NDgyNDM3MSwiZXhwIjoxODc5NDMyMzcxfQ.7esNE7VwSe8ONFSW-Vz8tkHWFbbzhin5UC3ZD6kgB0k',
+  doctor: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/medicines_icons/mask.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJtZWRpY2luZXNfaWNvbnMvbWFzay5wbmciLCJzY29wZSI6ImRvd25sb2FkIiwiaWF0IjoxNzg0ODI1MDUxLCJleHAiOjE4Nzk0MzMwNTF9.ww6c1zNskr2lJtRDjY39sFr7horQ86YOtreKKvWLmag',
+};
+
+const PAGE_IMAGES = [...Object.values(ACTION_ICONS), ...BENTO_ROWS.flat().map((item) => item.image)];
+
 export default function MedicinesScreen({ navigation }: any) {
   const [activeTab, setActiveTab] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,19 +85,16 @@ export default function MedicinesScreen({ navigation }: any) {
   const isServiceable = useAppStore((state) => state.isServiceable);
 
   // Skeleton State
-  const [imagesLoaded, setImagesLoaded] = useState(0);
   const [isReady, setIsReady] = useState(false);
-  const TOTAL_IMAGES = 14;
 
-  const handleImageLoad = () => {
-    setImagesLoaded(prev => prev + 1);
-  };
-
+  // Fetched directly rather than counted as they load on screen: this page is
+  // built while Home is showing, and off-screen images never report loading.
   useEffect(() => {
-    if (imagesLoaded >= TOTAL_IMAGES) {
-      setIsReady(true);
-    }
-  }, [imagesLoaded]);
+    let current = true;
+    Promise.all(PAGE_IMAGES.map((uri) => Image.prefetch(uri).catch(() => false)))
+      .then(() => { if (current) setIsReady(true); });
+    return () => { current = false; };
+  }, []);
 
   // Fallback timeout so we don't block forever if network is completely dead
   useEffect(() => {
@@ -140,7 +139,7 @@ export default function MedicinesScreen({ navigation }: any) {
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" translucent={false} />
+      <FocusedStatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
 
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingTop: 16 }]}
@@ -222,21 +221,19 @@ export default function MedicinesScreen({ navigation }: any) {
             onPress={() => navigation.navigate('PrescriptionOrder')}
           >
             <Image 
-              source={{ uri: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/medicines_icons/order%20via.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJtZWRpY2luZXNfaWNvbnMvb3JkZXIgdmlhLnBuZyIsInNjb3BlIjoiZG93bmxvYWQiLCJpYXQiOjE3ODQ4MjQyOTgsImV4cCI6MTg3OTQzMjI5OH0.PKiSYNKmTVrc9xpCXfTEodZOHSl-H4w4FvS6FiMmdkk' }}
+              source={{ uri: ACTION_ICONS.prescription }}
               style={styles.quickActionImage}
               resizeMode="contain"
-              onLoad={handleImageLoad}
-              onError={handleImageLoad}
+              fadeDuration={0}
             />
             <Text style={styles.quickActionLabel} adjustsFontSizeToFit numberOfLines={2}>Order via Prescription</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.quickActionBox}>
             <Image 
-              source={{ uri: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/medicines_icons/reorder.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJtZWRpY2luZXNfaWNvbnMvcmVvcmRlci5wbmciLCJzY29wZSI6ImRvd25sb2FkIiwiaWF0IjoxNzg0ODI0MzQzLCJleHAiOjE4Nzk0MzIzNDN9.meeM8ZJyVZs3x-O2_4ao4Qoi4GMAptylhZKuCGAKU4s' }}
+              source={{ uri: ACTION_ICONS.reorder }}
               style={styles.quickActionImage}
               resizeMode="contain"
-              onLoad={handleImageLoad}
-              onError={handleImageLoad}
+              fadeDuration={0}
             />
             <Text style={styles.quickActionLabel} adjustsFontSizeToFit numberOfLines={2}>Reorder</Text>
           </TouchableOpacity>
@@ -245,11 +242,10 @@ export default function MedicinesScreen({ navigation }: any) {
             onPress={() => navigation.navigate('CategoryComingSoon', { category: 'Lab Tests' })}
           >
             <Image 
-              source={{ uri: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/medicines_icons/tests.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJtZWRpY2luZXNfaWNvbnMvdGVzdHMucG5nIiwic2NvcGUiOiJkb3dubG9hZCIsImlhdCI6MTc4NDgyNDM3MSwiZXhwIjoxODc5NDMyMzcxfQ.7esNE7VwSe8ONFSW-Vz8tkHWFbbzhin5UC3ZD6kgB0k' }}
+              source={{ uri: ACTION_ICONS.tests }}
               style={styles.quickActionImage}
               resizeMode="contain"
-              onLoad={handleImageLoad}
-              onError={handleImageLoad}
+              fadeDuration={0}
             />
             <Text style={styles.quickActionLabel} adjustsFontSizeToFit numberOfLines={2}>Book Lab Test</Text>
           </TouchableOpacity>
@@ -258,11 +254,10 @@ export default function MedicinesScreen({ navigation }: any) {
             onPress={() => navigation.navigate('CategoryComingSoon', { category: 'Doctor Consultations' })}
           >
             <Image 
-              source={{ uri: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/medicines_icons/mask.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJtZWRpY2luZXNfaWNvbnMvbWFzay5wbmciLCJzY29wZSI6ImRvd25sb2FkIiwiaWF0IjoxNzg0ODI1MDUxLCJleHAiOjE4Nzk0MzMwNTF9.ww6c1zNskr2lJtRDjY39sFr7horQ86YOtreKKvWLmag' }}
+              source={{ uri: ACTION_ICONS.doctor }}
               style={styles.quickActionImage}
               resizeMode="contain"
-              onLoad={handleImageLoad}
-              onError={handleImageLoad}
+              fadeDuration={0}
             />
             <Text style={styles.quickActionLabel} adjustsFontSizeToFit numberOfLines={2}>Consult Doctor</Text>
           </TouchableOpacity>
@@ -329,8 +324,7 @@ export default function MedicinesScreen({ navigation }: any) {
                         }
                       ]}
                       resizeMode="contain"
-                      onLoad={handleImageLoad}
-                      onError={handleImageLoad}
+                      fadeDuration={0}
                     />
                   )}
                 </TouchableOpacity>

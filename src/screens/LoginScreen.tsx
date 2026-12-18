@@ -17,6 +17,7 @@ import {
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
+import GlowBackground from '../components/GlowBackground';
 import { CustomLoader } from '../components/CustomLoader';
 import { Text } from '../components/Text';
 import { TextInput } from '../components/TextInput';
@@ -30,6 +31,8 @@ export default function LoginScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
   const [isLogin, setIsLogin] = useState(true);
   const [containerWidth, setContainerWidth] = useState(0);
+  // Where the card starts, so the blue always begins just above it (sign up is taller).
+  const [cardTop, setCardTop] = useState(height * 0.53);
   const slideAnim = useRef(new Animated.Value(0)).current;
 
   // Form fields
@@ -79,6 +82,9 @@ export default function LoginScreen({ navigation }: any) {
     }
 
     setLoading(true);
+    // Set before signing in: the navigator reacts as soon as the session exists.
+    const { setSwiggyGate } = useAppStore.getState();
+    setSwiggyGate(isLogin ? 'checking' : 'prompt');
 
     try {
       if (isLogin) {
@@ -96,10 +102,9 @@ export default function LoginScreen({ navigation }: any) {
             name: data.user.email?.split('@')[0] || 'User',
             phone: '',
           });
-          navigation.navigate('Main');
         }
       } else {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
@@ -111,10 +116,16 @@ export default function LoginScreen({ navigation }: any) {
 
         if (error) throw error;
 
-        useAppStore.getState().showAlert('Success', 'Account created successfully! Please login.');
-        setIsLogin(true);
+        // With a session, RootNavigator signs the user in and shows the one-time
+        // Swiggy step. Without one, Supabase wants the email confirmed first.
+        if (!data.session) {
+          setSwiggyGate('none');
+          useAppStore.getState().showAlert('Almost done', 'Confirm your email from the link we sent, then log in.');
+          handleToggle(true);
+        }
       }
     } catch (error: any) {
+      setSwiggyGate('none');
       useAppStore.getState().showAlert('Error', error.message || 'Authentication failed');
     } finally {
       setLoading(false);
@@ -127,22 +138,27 @@ export default function LoginScreen({ navigation }: any) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <GlowBackground from={Math.min(0.3, Math.max(0, (cardTop / height - 0.45) / 0.55))} />
       <ScrollView contentContainerStyle={styles.scrollContent} bounces={false} showsVerticalScrollIndicator={false}>
 
-        {/* Top White Section */}
+        {/* Logo on the white top of the glow */}
         <View style={[styles.topSection, { paddingTop: insets.top }]}>
           <Image
-            source={{ uri: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/assets/noxorlogo.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJhc3NldHMvbm94b3Jsb2dvLnBuZyIsInNjb3BlIjoiZG93bmxvYWQiLCJpYXQiOjE3ODQ3MDQ2MjgsImV4cCI6MTgxNjI0MDYyOH0.GpNodQ3zCNnNL5LCKxmnX8VrGalTFhnRER-SwUW_owg' }}
+            source={require('../assets/nexor-logo.png')}
             style={styles.logoImage}
             resizeMode="contain"
           />
         </View>
 
-        {/* Bottom Dark Section Wrapper */}
+        {/* Glass card floating on the blue */}
         <View style={styles.bottomSectionWrapper}>
-          {/* White patch to show through the top-left curve */}
-          <View style={styles.whitePatch} />
-          <View style={styles.bottomSection}>
+          <View
+            style={[styles.bottomSection, { marginBottom: insets.bottom + 20 }]}
+            onLayout={(e) => {
+              const y = height * 0.3 + e.nativeEvent.layout.y; // the wrapper starts below the logo area
+              if (Math.abs(y - cardTop) > 4) setCardTop(y);
+            }}
+          >
 
             {/* Segmented Control */}
             <View
@@ -193,7 +209,7 @@ export default function LoginScreen({ navigation }: any) {
                     style={styles.input}
                     value={username}
                     onChangeText={setUsername}
-                    placeholderTextColor="#666"
+                    placeholderTextColor="rgba(255,255,255,0.6)"
                     autoCapitalize="none"
                   />
                 </View>
@@ -206,7 +222,7 @@ export default function LoginScreen({ navigation }: any) {
                   value={email}
                   onChangeText={setEmail}
                   keyboardType="email-address"
-                  placeholderTextColor="#666"
+                  placeholderTextColor="rgba(255,255,255,0.6)"
                   autoCapitalize="none"
                 />
               </View>
@@ -218,7 +234,7 @@ export default function LoginScreen({ navigation }: any) {
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry
-                  placeholderTextColor="#666"
+                  placeholderTextColor="rgba(255,255,255,0.6)"
                 />
               </View>
 
@@ -230,7 +246,7 @@ export default function LoginScreen({ navigation }: any) {
                     value={confirmPassword}
                     onChangeText={setConfirmPassword}
                     secureTextEntry
-                    placeholderTextColor="#666"
+                    placeholderTextColor="rgba(255,255,255,0.6)"
                   />
                 </View>
               )}
@@ -267,18 +283,15 @@ export default function LoginScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#1E1E1E',
+    backgroundColor: '#FFFFFF',
   },
   scrollContent: {
     flexGrow: 1,
   },
   topSection: {
-    backgroundColor: '#FFFFFF',
-    height: height * 0.32,
-    borderBottomRightRadius: 80,
+    height: height * 0.3,
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 10,
   },
   logoImage: {
     width: 200,
@@ -286,28 +299,22 @@ const styles = StyleSheet.create({
   },
   bottomSectionWrapper: {
     flex: 1,
-    backgroundColor: 'transparent',
-  },
-  whitePatch: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 80,
-    height: 80,
-    backgroundColor: '#FFFFFF',
+    justifyContent: 'flex-end',
   },
   bottomSection: {
-    flex: 1,
-    backgroundColor: '#1E1E1E',
-    borderTopLeftRadius: 80,
-    paddingHorizontal: 32,
-    paddingTop: 40,
+    marginHorizontal: 20,
+    borderRadius: 32,
+    backgroundColor: 'rgba(20,90,255,0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.45)',
+    paddingHorizontal: 24,
+    paddingTop: 28,
   },
   segmentedControl: {
     flexDirection: 'row',
-    backgroundColor: '#333333',
+    backgroundColor: 'rgba(255,255,255,0.2)',
     borderRadius: 30,
-    marginBottom: 40,
+    marginBottom: 32,
     height: 52,
     padding: 4,
   },
@@ -323,20 +330,20 @@ const styles = StyleSheet.create({
     top: 4,
     bottom: 4,
     left: 4,
-    backgroundColor: '#E5E5E5',
+    backgroundColor: '#FFFFFF',
     borderRadius: 26,
     zIndex: 1,
   },
   segmentText: {
     fontSize: 15,
     fontFamily: 'Figtree-Bold',
-    color: '#999999',
+    color: '#FFFFFF',
   },
   segmentTextActive: {
     color: '#111111',
   },
   formContainer: {
-    flex: 1,
+    marginBottom: 4,
   },
   inputGroup: {
     marginBottom: 28,
@@ -351,7 +358,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#3A3A3A',
+    borderBottomColor: 'rgba(255,255,255,0.55)',
     paddingVertical: 10,
     paddingHorizontal: 0,
     fontFamily: 'Figtree-Medium',
@@ -362,7 +369,7 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 24,
+    marginBottom: 18,
     marginTop: 20,
   },
   buttonText: {
@@ -372,10 +379,10 @@ const styles = StyleSheet.create({
   },
   skipContainer: {
     alignItems: 'center',
-    marginBottom: 30,
+    marginBottom: 22,
   },
   skipText: {
-    color: '#888888',
+    color: 'rgba(255,255,255,0.9)',
     fontSize: 14,
     fontFamily: 'Figtree-Medium',
     textDecorationLine: 'underline',

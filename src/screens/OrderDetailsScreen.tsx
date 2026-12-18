@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, StyleSheet, ScrollView, StatusBar, TouchableOpacity } from 'react-native';
 import { Text } from '../components/Text';
-import Feather from 'react-native-vector-icons/Feather';
+import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppStore } from '../store/useAppStore';
 import Video from 'react-native-video';
@@ -28,16 +28,16 @@ export default function OrderDetailsScreen({ route, navigation }: any) {
     switch (s) {
       case 'DELIVERED':
       case 'COMPLETED':
-        return { bg: '#E8F5E9', text: '#2E7D32', icon: 'check-circle' };
+        return { bg: '#E8F5E9', text: '#2E7D32', icon: 'check-circle' as const };
       case 'OUT_FOR_DELIVERY':
-        return { bg: '#E3F2FD', text: '#1565C0', icon: 'truck' };
+        return { bg: '#E3F2FD', text: '#1565C0', icon: 'truck' as const };
       case 'PACKED':
       case 'PREPARING':
-        return { bg: '#FFF3E0', text: '#E65100', icon: 'package' };
+        return { bg: '#FFF3E0', text: '#E65100', icon: 'package' as const };
       case 'CANCELLED':
-        return { bg: '#FFEBEE', text: '#C62828', icon: 'x-circle' };
+        return { bg: '#FFEBEE', text: '#C62828', icon: 'x-circle' as const };
       default:
-        return { bg: '#FFF8E1', text: '#F57F17', icon: 'clock' };
+        return { bg: '#FFF8E1', text: '#F57F17', icon: 'clock' as const };
     }
   };
 

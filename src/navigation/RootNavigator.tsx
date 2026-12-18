@@ -1,10 +1,17 @@
 import React, { useEffect } from 'react';
-import { View, Linking } from 'react-native';
+import { View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import TabNavigator from './TabNavigator';
+import { HomeSurface, serviceScreenOptions, withServiceTransition } from './serviceTransition';
 import LoginScreen from '../screens/LoginScreen';
 import MedicinesScreen from '../screens/MedicinesScreen';
+import EventsScreen from '../screens/EventsScreen';
+import EventDetailScreen from '../screens/EventDetailScreen';
+import StaysScreen from '../screens/StaysScreen';
+import TravelScreen from '../screens/TravelScreen';
+import FlightResultsScreen from '../screens/FlightResultsScreen';
+import StayDetailScreen from '../screens/StayDetailScreen';
 import CategoryComingSoonScreen from '../screens/CategoryComingSoonScreen';
 import AllMedicinesScreen from '../screens/AllMedicinesScreen';
 import CartScreen from '../screens/CartScreen';
@@ -15,13 +22,28 @@ import SwiggyCallbackScreen from '../screens/SwiggyCallbackScreen';
 import SwiggyConnectScreen from '../screens/SwiggyConnectScreen';
 import SwiggyFoodScreen from '../screens/SwiggyFoodScreen';
 import SwiggyGroceryScreen from '../screens/SwiggyGroceryScreen';
+import GroceryCartScreen from '../screens/GroceryCartScreen';
 import SwiggyRestaurantScreen from '../screens/SwiggyRestaurantScreen';
+import FoodCheckoutScreen from '../screens/FoodCheckoutScreen';
+import { fetchSwiggyStatus } from '../api/swiggy.api';
+import { hasAnsweredSwiggyPrompt, markSwiggyPromptAnswered } from '../lib/swiggyPrompt';
 import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
 import { CustomAlertModal } from '../components/CustomAlertModal';
 import { CustomLoader } from '../components/CustomLoader';
 
 const Stack = createNativeStackNavigator();
+
+// Opened from the home tiles, so they share its surface while opening.
+const Medicines = withServiceTransition(MedicinesScreen);
+const SwiggyFood = withServiceTransition(SwiggyFoodScreen);
+const SwiggyGrocery = withServiceTransition(SwiggyGroceryScreen);
+const Events = withServiceTransition(EventsScreen);
+const Stays = withServiceTransition(StaysScreen);
+const Travel = withServiceTransition(TravelScreen);
+const CategoryComingSoon = withServiceTransition(CategoryComingSoonScreen);
+
+const Home = () => <HomeSurface><TabNavigator /></HomeSurface>;
 
 /** Deep-link config — maps nexor:// URIs to named screens */
 const linking = {
@@ -49,6 +71,37 @@ export default function RootNavigator() {
   const setAuth = useAppStore((state) => state.setAuth);
   const logout = useAppStore((state) => state.logout);
   const setLoading = useAppStore((state) => state.setLoading);
+  const userId = useAppStore((state) => state.user?.id);
+  const swiggyGate = useAppStore((state) => state.swiggyGate);
+
+  // Learn whether Swiggy is linked; after a login, offer the one-time step.
+  useEffect(() => {
+    if (!userId) return;
+    const store = useAppStore.getState;
+    const stillHere = () => store().user?.id === userId;
+
+    const statusRequest = fetchSwiggyStatus().then((status) => {
+      // Don't let a slow reply overwrite a connection made in the meantime.
+      if (stillHere() && store().swiggyStatus === 'unknown') store().setSwiggyStatus(status);
+      return status;
+    });
+
+    if (store().swiggyGate === 'checking') {
+      // The hosted backend can take ~50s to wake, so don't hold login for it.
+      const timeout = new Promise<'unknown'>((resolve) => setTimeout(() => resolve('unknown'), 6000));
+      Promise.all([Promise.race([statusRequest, timeout]), hasAnsweredSwiggyPrompt(userId)]).then(
+        ([status, answered]) => {
+          if (!stillHere() || store().swiggyGate !== 'checking') return;
+          store().setSwiggyGate(status === 'disconnected' && !answered ? 'prompt' : 'none');
+        },
+      );
+    }
+  }, [userId]);
+
+  const closeSwiggyPrompt = () => {
+    if (userId) markSwiggyPromptAnswered(userId);
+    useAppStore.getState().setSwiggyGate('none');
+  };
 
   useEffect(() => {
     // Check for existing session on app startup
@@ -91,18 +144,22 @@ export default function RootNavigator() {
           screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: '#FFFFFF' },
-            animation: 'slide_from_right',
+            animation: 'fade_from_bottom',
           }}
         >
-          {isLoading ? (
+          {isLoading || (isAuthenticated && swiggyGate === 'checking') ? (
             <Stack.Screen name="Loading" component={LoadingScreen} />
+          ) : isAuthenticated && swiggyGate === 'prompt' ? (
+            <Stack.Screen name="SwiggyOnboarding" options={{ animation: 'fade' }}>
+              {(props) => <SwiggyConnectScreen {...props} onFinish={closeSwiggyPrompt} />}
+            </Stack.Screen>
           ) : isAuthenticated ? (
             <>
-              <Stack.Screen name="Main" component={TabNavigator} />
+              <Stack.Screen name="Main" component={Home} />
               <Stack.Screen
                 name="Medicines"
-                component={MedicinesScreen}
-                options={{ contentStyle: { backgroundColor: '#FFFFFF' } }}
+                component={Medicines}
+                options={serviceScreenOptions}
               />
               <Stack.Screen
                 name="PrescriptionOrder"
@@ -116,8 +173,8 @@ export default function RootNavigator() {
               />
               <Stack.Screen
                 name="CategoryComingSoon"
-                component={CategoryComingSoonScreen}
-                options={{ contentStyle: { backgroundColor: '#FFFFFF' } }}
+                component={CategoryComingSoon}
+                options={serviceScreenOptions}
               />
               <Stack.Screen
                 name="Cart"
@@ -141,7 +198,7 @@ export default function RootNavigator() {
                 component={SwiggyCallbackScreen}
                 options={{ contentStyle: { backgroundColor: '#0D0D0D' }, animation: 'fade' }}
               />
-              {/* 'Powered by Swiggy' connect gate (mode: food | grocery) */}
+              {/* Reconnect, opened only when the user taps "Connect Swiggy" */}
               <Stack.Screen
                 name="SwiggyConnect"
                 component={SwiggyConnectScreen}
@@ -150,14 +207,14 @@ export default function RootNavigator() {
               {/* Live food delivery */}
               <Stack.Screen
                 name="SwiggyFood"
-                component={SwiggyFoodScreen}
-                options={{ contentStyle: { backgroundColor: '#FAFAFA' } }}
+                component={SwiggyFood}
+                options={serviceScreenOptions}
               />
               {/* Live grocery / Instamart */}
               <Stack.Screen
                 name="SwiggyGrocery"
-                component={SwiggyGroceryScreen}
-                options={{ contentStyle: { backgroundColor: '#FAFAFA' } }}
+                component={SwiggyGrocery}
+                options={serviceScreenOptions}
               />
               {/* Restaurant menu + ordering */}
               <Stack.Screen
@@ -165,6 +222,15 @@ export default function RootNavigator() {
                 component={SwiggyRestaurantScreen}
                 options={{ contentStyle: { backgroundColor: '#FAFAFA' } }}
               />
+              <Stack.Screen name="FoodCheckout" component={FoodCheckoutScreen} />
+              {/* Swiggy Scenes */}
+              <Stack.Screen name="Events" component={Events} options={serviceScreenOptions} />
+              <Stack.Screen name="EventDetail" component={EventDetailScreen} />
+              <Stack.Screen name="Stays" component={Stays} options={serviceScreenOptions} />
+              <Stack.Screen name="Travel" component={Travel} options={serviceScreenOptions} />
+              <Stack.Screen name="StayDetail" component={StayDetailScreen} />
+              <Stack.Screen name="FlightResults" component={FlightResultsScreen} />
+              <Stack.Screen name="GroceryCart" component={GroceryCartScreen} />
             </>
           ) : (
             <Stack.Screen name="Login" component={LoginScreen} />

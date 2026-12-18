@@ -5,7 +5,7 @@ import { Text } from '../components/Text';
 import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
 import { useAppStore } from '../store/useAppStore';
-import Feather from 'react-native-vector-icons/Feather';
+import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
 
@@ -58,16 +58,16 @@ export default function OrdersScreen() {
     switch (s) {
       case 'DELIVERED':
       case 'COMPLETED':
-        return { bg: '#E8F5E9', text: '#2E7D32', icon: 'check-circle' };
+        return { bg: '#E8F5E9', text: '#2E7D32', icon: 'check-circle' as const };
       case 'OUT_FOR_DELIVERY':
-        return { bg: '#E3F2FD', text: '#1565C0', icon: 'truck' };
+        return { bg: '#E3F2FD', text: '#1565C0', icon: 'truck' as const };
       case 'PACKED':
       case 'PREPARING':
-        return { bg: '#FFF3E0', text: '#E65100', icon: 'package' };
+        return { bg: '#FFF3E0', text: '#E65100', icon: 'package' as const };
       case 'CANCELLED':
-        return { bg: '#FFEBEE', text: '#C62828', icon: 'x-circle' };
+        return { bg: '#FFEBEE', text: '#C62828', icon: 'x-circle' as const };
       default: // PENDING, ACCEPTED, PROCESSING
-        return { bg: '#FFF8E1', text: '#F57F17', icon: 'clock' };
+        return { bg: '#FFF8E1', text: '#F57F17', icon: 'clock' as const };
     }
   };
 

@@ -1,7 +1,16 @@
-import React, { memo, useCallback, useEffect, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Animated, View, Text, TouchableOpacity, StyleSheet, Platform, Image } from 'react-native';
-import Feather from 'react-native-vector-icons/Feather';
+import {
+  Animated,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Platform,
+  Image,
+  ImageSourcePropType,
+} from 'react-native';
+import LinearGradient from 'react-native-linear-gradient';
 
 import HomeScreen from '../screens/HomeScreen';
 import SearchScreen from '../screens/SearchScreen';
@@ -30,68 +39,108 @@ const GridScreen = () => (
   </View>
 );
 
-const BUBBLE_SIZE = 46;
-const PILL_HEIGHT = 60;
-const BUBBLE_TOP = (PILL_HEIGHT - BUBBLE_SIZE) / 2;
-const PILL_RADIUS = 30;
+const BAR_HEIGHT = 64;
+const PROFILE_SIZE = 64;
+const INK = '#111318';
+// The blue from the splash and login glow.
+const PROFILE_GRADIENT = ['#36BCFF', '#1E86FF', '#0B57FF'];
 
 export type TabKey = 'Home' | 'Flash' | 'Grid' | 'Orders' | 'Profile';
 
 interface Tab {
-  key: TabKey;
-  iconName?: string;
-  imageUrl?: string;
+  key: Exclude<TabKey, 'Profile'>;
+  label: string;
+  light: ImageSourcePropType;
+  bold: ImageSourcePropType;
 }
 
+// Iconly icons (see src/assets/nav/CREDITS.md): outline when idle, filled when selected.
 const TABS: Tab[] = [
-  { key: 'Home', imageUrl: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/home%20icons/home.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJob21lIGljb25zL2hvbWUucG5nIiwic2NvcGUiOiJkb3dubG9hZCIsImlhdCI6MTc4NDg3Njc1NSwiZXhwIjoxODc5NDg0NzU1fQ.TfVnsiJCDJJTR9WEMlwgNuHxGKZ3ERQbqrwTDyIK-Tg' },
-  { key: 'Flash', imageUrl: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/home%20icons/flash.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJob21lIGljb25zL2ZsYXNoLnBuZyIsInNjb3BlIjoiZG93bmxvYWQiLCJpYXQiOjE3ODQ4NzY1MzMsImV4cCI6MTg3OTQ4NDUzM30.Cwn0FKv39NF7NSvIrLuH21WUPXs6w1ipS5jqKTzwL3E' },
-  { key: 'Orders', imageUrl: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/home%20icons/orders.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJob21lIGljb25zL29yZGVycy5wbmciLCJzY29wZSI6ImRvd25sb2FkIiwiaWF0IjoxNzg0ODc3MTA3LCJleHAiOjE4Nzk0ODUxMDd9.zhEzhyjctmSu06gUThsXodD9lH0oQf_-a7JrCnTV7SU' },
-  { key: 'Grid', imageUrl: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/home%20icons/grid.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJob21lIGljb25zL2dyaWQucG5nIiwic2NvcGUiOiJkb3dubG9hZCIsImlhdCI6MTc4NDg3NjcyNCwiZXhwIjoxODc5NDg0NzI0fQ.531ha98tIHfuElen4K0MqqVgmoWNnbhkhcF_-7ybQDo' },
-  { key: 'Profile', imageUrl: 'https://mtxqrudcbctmjtrotuyk.supabase.co/storage/v1/object/sign/home%20icons/profile.png?token=eyJraWQiOiJzdG9yYWdlLXVybC1zaWduaW5nLWtleV83NjNhNzI3NC04MDNmLTQyMDYtYWQwYS0xOTBhYThhOTI1Y2MiLCJhbGciOiJIUzI1NiJ9.eyJ1cmwiOiJob21lIGljb25zL3Byb2ZpbGUucG5nIiwic2NvcGUiOiJkb3dubG9hZCIsImlhdCI6MTc4NDg3NzEzOCwiZXhwIjoxODc5NDg1MTM4fQ.VQlgVIYK8fUZepJAXR6ujphvqOqnbtIooZVRczXenYM' },
+  { key: 'Home', label: 'Home', light: require('../assets/nav/home-light.png'), bold: require('../assets/nav/home-bold.png') },
+  { key: 'Flash', label: 'Flash', light: require('../assets/nav/flash-light.png'), bold: require('../assets/nav/flash-bold.png') },
+  { key: 'Orders', label: 'Orders', light: require('../assets/nav/bag-light.png'), bold: require('../assets/nav/bag-bold.png') },
+  { key: 'Grid', label: 'Grid', light: require('../assets/nav/category-light.png'), bold: require('../assets/nav/category-bold.png') },
 ];
+
+// The selected tab takes this many shares of the bar; every other tab takes one.
+const ACTIVE_SHARE = 2.3;
+const TOTAL_SHARES = TABS.length - 1 + ACTIVE_SHARE;
+const PROFILE_POS = TABS.length; // past the last tab: the bubble slides off toward Profile
+const LABEL_GAP = 8;
 
 const TabButton = memo(function TabButton({
   tab,
+  index,
+  pos,
   active,
   onPress,
-  iconRef,
 }: {
   tab: Tab;
+  index: number;
+  pos: Animated.Value;
   active: boolean;
   onPress: (key: TabKey) => void;
-  iconRef: (node: View | null) => void;
 }) {
   const handlePress = useCallback(() => onPress(tab.key), [onPress, tab.key]);
+  const [labelWidth, setLabelWidth] = useState(0);
+
+  // 1 when the bubble sits on this tab, 0 once it is a whole tab away.
+  const near = pos.interpolate({
+    inputRange: [index - 1, index, index + 1],
+    outputRange: [0, 1, 0],
+    extrapolate: 'clamp',
+  });
+  const flex = near.interpolate({ inputRange: [0, 1], outputRange: [1, ACTIVE_SHARE] });
+  const labelBox = near.interpolate({ inputRange: [0, 1], outputRange: [0, labelWidth + LABEL_GAP] });
+  const idle = near.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
 
   return (
-    <TouchableOpacity
-      onPress={handlePress}
-      activeOpacity={0.6}
-      style={styles.tabButton}
-      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-    >
-      <View ref={iconRef} collapsable={false} style={styles.iconWrap}>
-        {tab.imageUrl ? (
-          <Image
-            source={{ uri: tab.imageUrl }}
-            style={{ width: 22, height: 22, tintColor: active ? '#13141C' : '#FFFFFF' }}
-            resizeMode="contain"
-          />
-        ) : (
-          <Feather
-            name={tab.iconName!}
-            size={22}
-            color={active ? '#13141C' : '#FFFFFF'}
-          />
-        )}
-      </View>
-    </TouchableOpacity>
+    <Animated.View style={[styles.tabSlot, { flex }]}>
+      <TouchableOpacity
+        onPress={handlePress}
+        activeOpacity={0.7}
+        style={styles.tabButton}
+        hitSlop={{ top: 8, bottom: 8 }}
+        accessibilityRole="button"
+        accessibilityLabel={tab.label}
+        accessibilityState={{ selected: active }}
+      >
+        <View style={styles.iconBox}>
+          <Animated.Image source={tab.light} style={[styles.icon, { opacity: idle }]} resizeMode="contain" />
+          <Animated.Image source={tab.bold} style={[styles.icon, styles.iconOver, { opacity: near }]} resizeMode="contain" />
+        </View>
+        <Animated.View style={[styles.labelBox, { width: labelBox, opacity: near }]}>
+          <Text style={[styles.label, labelWidth > 0 && { width: labelWidth }]} numberOfLines={1}>{tab.label}</Text>
+        </Animated.View>
+        {/* Measures the name once, so it can slide open to exactly its width. */}
+        <Text
+          style={[styles.label, styles.measure]}
+          numberOfLines={1}
+          onLayout={(e) => setLabelWidth(Math.ceil(e.nativeEvent.layout.width))}
+        >
+          {tab.label}
+        </Text>
+      </TouchableOpacity>
+    </Animated.View>
   );
 });
 
-function SolidBottomNav({ state, descriptors, navigation }: any) {
+function SolidBottomNav({ state, navigation }: any) {
   const activeTab = state.routes[state.index].name as TabKey;
+  const tabIndex = TABS.findIndex((t) => t.key === activeTab);
+  const target = tabIndex === -1 ? PROFILE_POS : tabIndex;
+
+  const pos = useRef(new Animated.Value(target)).current;
+  const [rowWidth, setRowWidth] = useState(0);
+
+  useEffect(() => {
+    Animated.spring(pos, {
+      toValue: target,
+      useNativeDriver: false, // the tabs change width, which the native driver can't animate
+      friction: 8,
+      tension: 70,
+    }).start();
+  }, [pos, target]);
 
   const onTabPress = useCallback(
     (key: TabKey) => {
@@ -111,67 +160,60 @@ function SolidBottomNav({ state, descriptors, navigation }: any) {
     [activeTab, navigation, state.routes]
   );
 
-  const rowRef = useRef<View>(null);
-  const iconRefs = useRef<(View | null)[]>([]);
-  const hasPositioned = useRef(false);
-
-  const bubbleX = useRef(new Animated.Value(0)).current;
-
-  const activeIndex = TABS.findIndex((t) => t.key === activeTab);
-
-  const positionBubble = useCallback(() => {
-    const iconNode = iconRefs.current[activeIndex];
-    const rowNode = rowRef.current;
-    if (!iconNode || !rowNode) return;
-
-    iconNode.measureLayout(
-      // @ts-ignore
-      rowNode,
-      (x: number, _y: number, width: number) => {
-        const targetX = x + width / 2 - BUBBLE_SIZE / 2;
-
-        if (!hasPositioned.current) {
-          bubbleX.setValue(targetX);
-          hasPositioned.current = true;
-        } else {
-          Animated.spring(bubbleX, {
-            toValue: targetX,
-            useNativeDriver: true,
-            friction: 7,
-            tension: 80,
-          }).start();
-        }
-      },
-      () => { }
-    );
-  }, [activeIndex, bubbleX]);
-
-  useEffect(() => {
-    positionBubble();
-  }, [positionBubble]);
+  const share = rowWidth / TOTAL_SHARES;
+  const bubbleX = pos.interpolate({ inputRange: [0, PROFILE_POS], outputRange: [0, share * PROFILE_POS] });
+  const bubbleOpacity = pos.interpolate({
+    inputRange: [PROFILE_POS - 1, PROFILE_POS - 0.2],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+  const profileActive = activeTab === 'Profile';
 
   return (
     <View style={styles.wrapper} pointerEvents="box-none">
       <View style={styles.pill}>
-        <View style={styles.row} ref={rowRef} onLayout={positionBubble}>
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.bubble, { transform: [{ translateX: bubbleX }] }]}
-          />
-
+        <View style={styles.row} onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}>
+          {rowWidth > 0 && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.bubble,
+                { width: share * ACTIVE_SHARE, opacity: bubbleOpacity, transform: [{ translateX: bubbleX }] },
+              ]}
+            />
+          )}
           {TABS.map((tab, index) => (
             <TabButton
               key={tab.key}
               tab={tab}
+              index={index}
+              pos={pos}
               active={activeTab === tab.key}
               onPress={onTabPress}
-              iconRef={(node) => {
-                iconRefs.current[index] = node;
-              }}
             />
           ))}
         </View>
       </View>
+
+      <TouchableOpacity
+        onPress={() => onTabPress('Profile')}
+        activeOpacity={0.85}
+        style={styles.profileShadow}
+        accessibilityRole="button"
+        accessibilityLabel="Profile"
+        accessibilityState={{ selected: profileActive }}
+      >
+        <LinearGradient
+          colors={PROFILE_GRADIENT}
+          start={{ x: 0.15, y: 0 }}
+          end={{ x: 0.85, y: 1 }}
+          style={styles.profile}
+        >
+          <Image source={require('../assets/nav/user-bold.png')} style={styles.profileIcon} resizeMode="contain" />
+        </LinearGradient>
+        {/* White ring while Profile is open; a separate layer so the shadow underneath never changes. */}
+        {profileActive && <View pointerEvents="none" style={styles.profileRing} />}
+      </TouchableOpacity>
     </View>
   );
 }
@@ -199,56 +241,137 @@ export default function TabNavigator() {
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    left: 0,
-    right: 0,
+    left: 20,
+    right: 20,
     bottom: 30,
+    flexDirection: 'row',
     alignItems: 'center',
   },
   pill: {
-    width: '78%',
-    height: PILL_HEIGHT,
-    borderRadius: PILL_RADIUS,
-    backgroundColor: '#13141C',
+    flex: 1,
+    height: BAR_HEIGHT,
+    borderRadius: BAR_HEIGHT / 2,
+    backgroundColor: '#EEF0F3',
+    borderWidth: 1,
+    borderColor: '#FFFFFF',
     flexDirection: 'row',
-    overflow: 'hidden',
+    alignItems: 'center',
+    padding: 6,
+    marginRight: 12,
     ...Platform.select({
       ios: {
-        shadowColor: '#000000',
-        shadowOpacity: 0.25,
-        shadowRadius: 15,
-        shadowOffset: { width: 0, height: 8 },
+        shadowColor: '#1B2440',
+        shadowOpacity: 0.12,
+        shadowRadius: 18,
+        shadowOffset: { width: 0, height: 10 },
       },
       android: {
-        elevation: 8,
+        elevation: 10,
       },
     }),
   },
   row: {
     flex: 1,
+    height: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 8,
-  },
-  tabButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100%',
-  },
-  iconWrap: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   bubble: {
     position: 'absolute',
-    top: BUBBLE_TOP,
     left: 0,
-    width: BUBBLE_SIZE,
-    height: BUBBLE_SIZE,
-    borderRadius: BUBBLE_SIZE / 2,
+    top: 0,
+    bottom: 0,
+    borderRadius: (BAR_HEIGHT - 12) / 2,
     backgroundColor: '#FFFFFF',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#1B2440',
+        shadowOpacity: 0.08,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 3 },
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  tabSlot: {
+    height: '100%',
+    overflow: 'hidden',
+  },
+  tabButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBox: {
+    width: 24,
+    height: 24,
+  },
+  icon: {
+    width: 24,
+    height: 24,
+    tintColor: INK,
+  },
+  iconOver: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+  },
+  labelBox: {
+    overflow: 'hidden',
+    alignItems: 'flex-start',
+    paddingLeft: LABEL_GAP,
+  },
+  label: {
+    fontSize: 15,
+    fontFamily: 'Figtree-Bold',
+    color: INK,
+  },
+  measure: {
+    position: 'absolute',
+    opacity: 0,
+    left: -1000,
+  },
+  profileShadow: {
+    width: PROFILE_SIZE,
+    height: PROFILE_SIZE,
+    borderRadius: PROFILE_SIZE / 2,
+    // A solid base keeps Android's shadow round (with no background it can turn square).
+    backgroundColor: '#1E86FF',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0B57FF',
+        shadowOpacity: 0.35,
+        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 8 },
+      },
+      android: {
+        elevation: 10,
+      },
+    }),
+  },
+  profileRing: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: PROFILE_SIZE / 2,
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+  },
+  profile: {
+    flex: 1,
+    borderRadius: PROFILE_SIZE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  profileIcon: {
+    width: 26,
+    height: 26,
+    tintColor: '#FFFFFF',
   },
 });

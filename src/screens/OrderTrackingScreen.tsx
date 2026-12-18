@@ -1,20 +1,46 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
-import Icon from 'react-native-vector-icons/Feather';
+import Icon from '@react-native-vector-icons/feather';
 import Video from 'react-native-video';
 import { useAppStore } from '../store/useAppStore';
 import { CustomLoader } from '../components/CustomLoader';
+import { trackSwiggyOrder, errorMessage } from '../api/swiggy.api';
 
 export default function OrderTrackingScreen() {
   const route = useRoute<any>();
   const navigation = useNavigation();
-  const { orderId } = route.params || {};
+  const { orderId, source } = route.params || {};
+  const isSwiggy = source === 'swiggy';
   const token = useAppStore(state => state.accessToken);
 
   const [order, setOrder] = useState<any>(null);
+  const [trackError, setTrackError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isSwiggy || !orderId) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const raw = await trackSwiggyOrder(orderId);
+        const o = raw?.orders?.[0] ?? raw?.data ?? raw ?? {};
+        const status = [o.statusText, o.status_message, o.orderStatus, o.status, o.title].find((s) => typeof s === 'string' && s);
+        const eta = [o.eta, o.etaText, o.deliveryTime].find((s) => typeof s === 'string' || typeof s === 'number');
+        if (active) {
+          setTrackError(null);
+          setOrder({ status: status || 'Order received', eta });
+        }
+      } catch (e) {
+        if (active) setTrackError(errorMessage(e));
+      }
+    };
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, [isSwiggy, orderId]);
+
+  useEffect(() => {
+    if (isSwiggy) return;
     const fetchOrder = async () => {
       try {
         const baseUrl = 'https://nexor-backend.onrender.com/api';
@@ -32,12 +58,19 @@ export default function OrderTrackingScreen() {
       }
     };
     if (orderId && token) fetchOrder();
-  }, [orderId, token]);
+  }, [orderId, token, isSwiggy]);
 
   if (!order) {
     return (
       <View style={styles.loadingContainer}>
-        <CustomLoader size={40} />
+        {trackError ? (
+          <>
+            <Text style={styles.subtitle}>{trackError}</Text>
+            <TouchableOpacity onPress={() => navigation.goBack()}><Text style={styles.statusValue}>Go back</Text></TouchableOpacity>
+          </>
+        ) : (
+          <CustomLoader size={40} />
+        )}
       </View>
     );
   }
@@ -62,10 +95,11 @@ export default function OrderTrackingScreen() {
             muted={true}
           />
         </View>
-        <Text style={styles.title}>Your Order is on the Way!</Text>
+        <Text style={styles.title}>{isSwiggy ? 'Order placed with Swiggy' : 'Your Order is on the Way!'}</Text>
         <Text style={styles.subtitle}>
-          Our delivery partner is currently en route with your items. 
-          Please keep your phone handy!
+          {isSwiggy
+            ? (order.eta ? `Estimated delivery: ${order.eta}` : 'Status updates automatically. Please keep your phone handy.')
+            : 'Our delivery partner is currently en route with your items. Please keep your phone handy!'}
         </Text>
 
         <View style={styles.statusCard}>

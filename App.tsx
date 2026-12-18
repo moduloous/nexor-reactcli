@@ -59,12 +59,11 @@ export default function App() {
                     // Temporarily set to true in DEV if it fails so you can keep building UI, 
                     // or show an alert to debug
                     console.log('Location check failed or no pharmacies:', responseData);
-                    Alert.alert('Location Check Failed', `No pharmacies found near ${lat}, ${lng}. Response: ${JSON.stringify(responseData)}`);
                     // Real serviceability check completed
                     useAppStore.getState().setServiceability(false, null);
                   }
                 } catch (e: any) {
-                  Alert.alert('Network Error', `Could not reach backend: ${e.message}`);
+                  console.log('Location check could not reach the backend:', e?.message);
                   useAppStore.getState().setServiceability(false, null);
                 }
 

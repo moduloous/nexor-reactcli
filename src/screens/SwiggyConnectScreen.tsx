@@ -1,64 +1,67 @@
 /**
- * SwiggyConnectScreen
+ * SwiggyConnectScreen — links the user's Swiggy account (OAuth + PKCE).
  *
- * Shown when user taps "Grocery" or "Food Delivery" on the home screen.
- * If they haven't connected Swiggy yet → beautiful "Powered by Swiggy" splash
- * with a connect button that kicks off the PKCE OAuth flow.
- *
- * If already connected → navigates directly to the appropriate Swiggy screen.
- *
- * Props (route params):
- *   mode: 'food' | 'grocery'
+ * Shown once as a signup/login step (`onFinish` set, can be skipped), or opened
+ * from Food/Grocery when the user taps "Connect Swiggy" (`route.params.mode`).
  */
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Animated,
-  ActivityIndicator,
-  Dimensions,
-  StatusBar,
+  View, Text, StyleSheet, TouchableOpacity, Animated, StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Feather from 'react-native-vector-icons/Feather';
-import { WebView, WebViewNavigation } from 'react-native-webview';
-import { getSwiggyOAuthUrl, exchangeSwiggyToken } from '../api/swiggy.api';
+import Feather from '@react-native-vector-icons/feather';
+import { WebView } from 'react-native-webview';
+import { getSwiggyOAuthUrl, exchangeSwiggyToken, errorMessage, SWIGGY_REDIRECT_URI } from '../api/swiggy.api';
 import { useAppStore } from '../store/useAppStore';
-
-const { width, height } = Dimensions.get('window');
+import { CustomLoader } from '../components/CustomLoader';
 
 const SWIGGY_ORANGE = '#FF5200';
 const SWIGGY_DARK = '#1A0A00';
 
-type Mode = 'food' | 'grocery';
+type Mode = 'food' | 'grocery' | 'events';
 
-const CONTENT: Record<Mode, { title: string; subtitle: string; badge: string; icon: string }> = {
+interface Content { title: string; subtitle: string; badge: string; pills: string[] }
+
+const ONBOARDING: Content = {
+  title: 'Food & groceries',
+  subtitle: 'Connect Swiggy once, then order meals and groceries without leaving Nexor.',
+  badge: '🛵',
+  pills: ['Restaurants', 'Instamart', 'Live tracking'],
+};
+
+const CONTENT: Record<Mode, Content> = {
   food: {
     title: 'Food Delivery',
-    subtitle: 'Order from thousands of restaurants near you, all inside Nexor.',
+    subtitle: 'Order from restaurants near you, all inside Nexor.',
     badge: '🛵',
-    icon: '🍕',
+    pills: ['Restaurants', 'Live tracking'],
   },
   grocery: {
     title: 'Grocery & Instamart',
-    subtitle: 'Get groceries, veggies, dairy and more delivered in minutes.',
+    subtitle: 'Get groceries, veggies, dairy and more delivered.',
     badge: '🛒',
-    icon: '🥦',
+    pills: ['Fresh produce', 'Daily essentials'],
+  },
+  events: {
+    title: 'Events',
+    subtitle: 'Find comedy, music and more near you, and book free tickets inside Nexor.',
+    badge: '🎟️',
+    pills: ['Live shows', 'Workshops'],
   },
 };
 
-export default function SwiggyConnectScreen({ route, navigation }: any) {
+export default function SwiggyConnectScreen({ route, navigation, onFinish }: any) {
+  const onboarding = !!onFinish;
   const mode: Mode = route.params?.mode ?? 'food';
   const insets = useSafeAreaInsets();
 
-  const isSwiggyConnected = useAppStore((s) => s.isSwiggyConnected);
-  const setSwiggyConnected = useAppStore((s) => s.setSwiggyConnected);
+  const setSwiggyStatus = useAppStore((s) => s.setSwiggyStatus);
   
   const [connecting, setConnecting] = useState(false);
-  const [authData, setAuthData] = useState<{ url: string; verifier: string } | null>(null);
+  const [authData, setAuthData] = useState<ReturnType<typeof getSwiggyOAuthUrl> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const handledRedirect = useRef(false);
 
   // Animations
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -67,11 +70,6 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
   const orbAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (isSwiggyConnected) {
-      navigation.replace(mode === 'food' ? 'SwiggyFood' : 'SwiggyGrocery');
-      return;
-    }
-
     Animated.loop(
       Animated.sequence([
         Animated.timing(orbAnim, { toValue: 1, duration: 3000, useNativeDriver: true }),
@@ -90,40 +88,48 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
         Animated.timing(pulseAnim, { toValue: 1, duration: 900, useNativeDriver: true }),
       ])
     ).start();
-  }, [isSwiggyConnected]);
+  }, []);
 
-  async function handleConnect() {
+  function handleConnect() {
+    handledRedirect.current = false;
+    setError(null);
     setConnecting(true);
-    try {
-      const data = await getSwiggyOAuthUrl();
-      setAuthData({ url: data.authUrl, verifier: data.codeVerifier });
-    } catch (e) {
-      setConnecting(false);
-    }
+    setAuthData(getSwiggyOAuthUrl());
   }
 
-  async function handleNavigationStateChange(navState: WebViewNavigation) {
-    if (navState.url.startsWith('http://localhost:3000/api/swiggy/callback')) {
-      const codeMatch = navState.url.match(/[?&]code=([^&]+)/);
-      const errorMatch = navState.url.match(/[?&]error=([^&]+)/);
-      
-      const code = codeMatch ? codeMatch[1] : null;
-      const error = errorMatch ? errorMatch[1] : null;
+  /** Returns true when the URL was Swiggy's redirect back to us. */
+  function handleRedirect(url: string): boolean {
+    if (!url.startsWith(SWIGGY_REDIRECT_URI)) return false;
+    // Both WebView callbacks can report this URL; the code is single-use.
+    if (handledRedirect.current || !authData) return true;
+    handledRedirect.current = true;
 
-      if (code && authData) {
-        setAuthData(null); // Hide webview
-        try {
-          await exchangeSwiggyToken(code, authData.verifier);
-          setSwiggyConnected(true);
-        } catch (e: any) {
-          console.warn('Failed to exchange token:', e.message);
-          setConnecting(false);
-        }
-      } else if (error) {
-        setAuthData(null);
-        setConnecting(false);
-        console.warn('Swiggy Auth Error:', error);
-      }
+    const params = new URL(url).searchParams;
+    const code = params.get('code');
+    const state = params.get('state');
+    const { codeVerifier } = authData;
+    setAuthData(null);
+
+    if (!code || (state !== null && state !== authData.state)) {
+      setConnecting(false);
+      setError(params.get('error') === 'access_denied'
+        ? 'Swiggy was not connected.'
+        : 'Swiggy sign-in did not complete. Please try again.');
+      return true;
+    }
+    finishConnect(code, codeVerifier);
+    return true;
+  }
+
+  async function finishConnect(code: string, codeVerifier: string) {
+    try {
+      await exchangeSwiggyToken(code, codeVerifier);
+      setSwiggyStatus('connected');
+      if (onboarding) onFinish();
+      else navigation.replace(mode === 'food' ? 'SwiggyFood' : mode === 'events' ? 'Events' : 'SwiggyGrocery');
+    } catch (e: any) {
+      setError(errorMessage(e));
+      setConnecting(false);
     }
   }
 
@@ -139,12 +145,13 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
           <Text style={{ color: SWIGGY_ORANGE, fontWeight: '600' }}>Cancel</Text>
         </TouchableOpacity>
         <WebView
-          source={{ uri: authData.url }}
-          onNavigationStateChange={handleNavigationStateChange}
+          source={{ uri: authData.authUrl }}
+          onShouldStartLoadWithRequest={(req) => !handleRedirect(req.url)}
+          onNavigationStateChange={(nav) => { handleRedirect(nav.url); }}
           startInLoadingState
           renderLoading={() => (
             <View style={{ ...StyleSheet.absoluteFill as any, justifyContent: 'center', alignItems: 'center' }}>
-              <ActivityIndicator size="large" color={SWIGGY_ORANGE} />
+              <CustomLoader size={44} />
             </View>
           )}
         />
@@ -154,20 +161,21 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
 
   const orbTranslateY = orbAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -18] });
 
-  const content = CONTENT[mode];
+  const content = onboarding ? ONBOARDING : CONTENT[mode];
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={SWIGGY_DARK} />
 
-      {/* Back button */}
-      <TouchableOpacity
-        style={[styles.backButton, { top: insets.top + 12 }]}
-        onPress={() => navigation.goBack()}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-      >
-        <Feather name="arrow-left" size={22} color="#FFFFFF" />
-      </TouchableOpacity>
+      {!onboarding && (
+        <TouchableOpacity
+          style={[styles.backButton, { top: insets.top + 12 }]}
+          onPress={() => navigation.goBack()}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Feather name="arrow-left" size={22} color="#FFFFFF" />
+        </TouchableOpacity>
+      )}
 
       {/* Animated orb background */}
       <Animated.View
@@ -205,10 +213,7 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
 
         {/* Feature pills */}
         <View style={styles.pillsRow}>
-          {(mode === 'food'
-            ? ['1000+ Restaurants', 'Live Tracking', 'Fast Delivery']
-            : ['Fresh Produce', '10-min Delivery', 'Best Prices']
-          ).map((label) => (
+          {content.pills.map((label) => (
             <View key={label} style={styles.featurePill}>
               <Text style={styles.featurePillText}>{label}</Text>
             </View>
@@ -220,7 +225,7 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
 
         {/* Login prompt */}
         <Text style={styles.loginPrompt}>
-          Connect your Swiggy account to get started
+          {onboarding ? 'You only need to do this once' : 'Connect your Swiggy account to continue'}
         </Text>
 
         {/* CTA Button */}
@@ -232,11 +237,11 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
             disabled={connecting}
           >
             {connecting ? (
-              <ActivityIndicator color="#fff" size="small" />
+              <CustomLoader size={26} color="#FFFFFF" />
             ) : (
               <>
                 <Text style={styles.connectButtonText}>
-                  {mode === 'food' ? 'Connect for Food Delivery' : 'Connect for Grocery'}
+                  Connect Swiggy
                 </Text>
                 <Feather name="arrow-right" size={18} color="#fff" style={{ marginLeft: 8 }} />
               </>
@@ -244,8 +249,16 @@ export default function SwiggyConnectScreen({ route, navigation }: any) {
           </TouchableOpacity>
         </Animated.View>
 
+        {!!error && <Text style={styles.errorText}>{error}</Text>}
+
+        {onboarding && (
+          <TouchableOpacity style={styles.skipButton} onPress={onFinish} disabled={connecting}>
+            <Text style={styles.skipText}>Skip for now</Text>
+          </TouchableOpacity>
+        )}
+
         <Text style={styles.disclaimer}>
-          You'll be redirected to Swiggy to log in securely.{'\n'}We never store your Swiggy password.
+          You'll sign in on Swiggy's own page.{'\n'}Nexor never sees your Swiggy password or OTP.
         </Text>
       </Animated.View>
     </View>
@@ -405,6 +418,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     letterSpacing: 0.3,
   },
+  errorText: { marginTop: 16, fontSize: 13, color: '#FF9B73', textAlign: 'center', lineHeight: 18 },
+  skipButton: { marginTop: 12, paddingVertical: 12, paddingHorizontal: 24 },
+  skipText: { fontSize: 15, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
   disclaimer: {
     marginTop: 16,
     fontSize: 12,

@@ -13,16 +13,12 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  Animated,
-  ActivityIndicator,
-  TouchableOpacity,
+  View, Text, StyleSheet, Animated, TouchableOpacity,
 } from 'react-native';
 import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
 import Config from 'react-native-config';
 import { useAppStore } from '../store/useAppStore';
+import { CustomLoader } from '../components/CustomLoader';
 
 type SwiggyCallbackParams = {
   SwiggyCallback: {
@@ -104,7 +100,7 @@ export default function SwiggyCallbackScreen() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ code, codeVerifier, userId: useAppStore.getState().user?.id }),
+        body: JSON.stringify({ code, codeVerifier }),
       });
 
       if (!res.ok) {
@@ -115,7 +111,7 @@ export default function SwiggyCallbackScreen() {
       // Clear the stored verifier — it's single-use
       useAppStore.getState().clearSwiggyCodeVerifier?.();
       // Mark Swiggy as connected so the connect screen skips login next time
-      useAppStore.getState().setSwiggyConnected(true);
+      useAppStore.getState().setSwiggyStatus('connected');
 
       setStatus('success');
 
@@ -126,6 +122,8 @@ export default function SwiggyCallbackScreen() {
           navigation.replace('SwiggyGrocery');
         } else if (pendingMode === 'food') {
           navigation.replace('SwiggyFood');
+        } else if (pendingMode === 'events') {
+          navigation.replace('Events');
         } else {
           navigation.replace('Main');
         }
@@ -149,7 +147,7 @@ export default function SwiggyCallbackScreen() {
         status === 'error' && styles.iconCircleError,
       ]}>
         {isLoading ? (
-          <ActivityIndicator size="large" color="#FF5200" />
+          <CustomLoader size={44} />
         ) : isSuccess ? (
           <Text style={styles.iconEmoji}>✓</Text>
         ) : (
